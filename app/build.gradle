@@ -43,28 +43,7 @@ android {
         logger.warn("WARNING: Release signing not configured. Set credentials in ~/.gradle/gradle.properties (see gradle.properties.example).")
     }
 
-    // Debug signing with a fixed key, so every CI build installs over the last one.
-    // CI passes the values as ORG_GRADLE_PROJECT_DEBUG_* environment variables built
-    // from GitHub secrets. When any is missing, Gradle keeps the default debug key.
-    // Never log or echo these values.
-    def debugStoreFile = (project.findProperty('DEBUG_STORE_FILE') ?: '').toString()
-    def hasDebugSigning = !debugStoreFile.isEmpty() &&
-            !(project.findProperty('DEBUG_STORE_PASSWORD') ?: '').toString().isEmpty() &&
-            !(project.findProperty('DEBUG_KEY_ALIAS') ?: '').toString().isEmpty() &&
-            !(project.findProperty('DEBUG_KEY_PASSWORD') ?: '').toString().isEmpty() &&
-            file(debugStoreFile).exists()
-
     signingConfigs {
-        if (hasDebugSigning) {
-            debug {
-                storeFile file(debugStoreFile)
-                storePassword project.findProperty('DEBUG_STORE_PASSWORD')
-                keyAlias project.findProperty('DEBUG_KEY_ALIAS')
-                keyPassword project.findProperty('DEBUG_KEY_PASSWORD')
-                enableV1Signing true
-                enableV2Signing true
-            }
-        }
         if (hasSigningConfig) {
             release {
                 storeFile file("${rootProject.projectDir}/opendroid-release.keystore")

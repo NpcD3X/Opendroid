@@ -47,51 +47,11 @@ jobs:
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
-      # Rebuilds the fixed debug key from the GitHub secrets. Nothing here
-      # prints a value: GitHub masks secrets in logs, the shell does not trace
-      # (no `set -x`), and the file is private to this run. Pull requests from
-      # forks get no secrets; they build with the default debug key and no APK
-      # is published.
-      - name: Prepare debug signing key
-        id: signing
-        env:
-          KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
-          STORE_PW: ${{ secrets.DEBUG_STORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.DEBUG_KEY_ALIAS }}
-          KEY_PW: ${{ secrets.DEBUG_KEY_PASSWORD }}
-        run: |
-          set +x
-          if [ -z "$KEYSTORE_B64" ] || [ -z "$STORE_PW" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PW" ]; then
-            echo "::warning::Debug signing secrets are not available. Building with the default debug key; no APK will be published."
-            echo "signed=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          umask 077
-          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/opendroid-debug.jks"
-          echo "signed=true" >> "$GITHUB_OUTPUT"
-          echo "store_file=$RUNNER_TEMP/opendroid-debug.jks" >> "$GITHUB_OUTPUT"
-
+      # No signing and no secrets in this workflow. This job only proves the
+      # code compiles and the tests pass. Signing happens in a separate,
+      # protected job added in a later pull request.
       - name: Run unit tests and build debug APK
-        env:
-          ORG_GRADLE_PROJECT_DEBUG_STORE_FILE: ${{ steps.signing.outputs.store_file }}
-          ORG_GRADLE_PROJECT_DEBUG_STORE_PASSWORD: ${{ secrets.DEBUG_STORE_PASSWORD }}
-          ORG_GRADLE_PROJECT_DEBUG_KEY_ALIAS: ${{ secrets.DEBUG_KEY_ALIAS }}
-          ORG_GRADLE_PROJECT_DEBUG_KEY_PASSWORD: ${{ secrets.DEBUG_KEY_PASSWORD }}
         run: ./gradlew testDebugUnitTest assembleDebug --stacktrace
-
-      - name: Remove signing key
-        if: always()
-        run: rm -f "$RUNNER_TEMP/opendroid-debug.jks"
-
-      # Only a build signed with the fixed key is published. 7 days, then gone.
-      - name: Upload signed debug APK
-        if: steps.signing.outputs.signed == 'true'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: opendroid-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-          retention-days: 7
 
       - name: Upload test reports
         if: always()
