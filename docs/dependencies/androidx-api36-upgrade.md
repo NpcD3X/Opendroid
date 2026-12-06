@@ -61,7 +61,7 @@ Verification of the resolved graph:
 - **No downgrades.** No module resolves lower than it did before the change, and no module
   resolves below any version requested in the graph.
 - **No dynamic versions.** No `+`, `latest.*`, or range coordinates are declared or resolved.
-- **Repositories.** `settings.gradle` declares `google()`, `mavenCentral()` and `jitpack.io`
+- **Repositories.** `settings.gradle` declares `google()` and `mavenCentral()`
   with `FAIL_ON_PROJECT_REPOS`. Every artifact in this batch is an official AndroidX release
   served by `google()`; no snapshot or pre-release coordinate is declared or resolved.
 - Core already resolved transitively to 1.16.0 before this change even though 1.12.0 was
