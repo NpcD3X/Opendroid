@@ -1,0 +1,53 @@
+# ONE-OFF, THROWAWAY. Lives only on branch tmp/gen-verification, never merged to main.
+# Resolves every dependency the CI uses, from a clean machine with no Gradle cache,
+# and records their SHA-256 checksums. No secrets, read-only token, no upload but the file.
+name: gen-verification (throwaway)
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/gen-verification.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  gen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # No setup-gradle action on purpose: no restored cache, so every file is downloaded fresh.
+      - name: Write verification metadata
+        run: >
+          ./gradlew --no-configuration-cache --write-verification-metadata sha256 --refresh-dependencies
+          testDebugUnitTest assembleDebug assembleDebugAndroidTest :app:lintDebug
+          :app:assembleRelease -PallowUnsignedRelease --stacktrace
+
+      # The session reading this log cannot download artifacts, so print the file
+      # (gzip + base64) between markers, with a checksum to prove it arrived intact.
+      - name: Print result into the log
+        run: |
+          echo "=== SHA256 ==="
+          sha256sum gradle/verification-metadata.xml
+          echo "=== BEGIN ==="
+          gzip -9c gradle/verification-metadata.xml | base64 -w 120
+          echo "=== END ==="
+
+      - name: Show size of result
+        run: wc -l gradle/verification-metadata.xml; grep -c "<component " gradle/verification-metadata.xml
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: verification-metadata
+          path: gradle/verification-metadata.xml
+          if-no-files-found: error
+          retention-days: 3
