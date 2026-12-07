@@ -38,7 +38,7 @@ import org.junit.Test
 class OpencodeGoProviderNetworkTest {
 
     private val server = MockWebServer().also { it.start(InetAddress.getByName("127.0.0.1"), 0) }
-    private val provider = OpencodeGoProvider(AppModule.provideOkHttpClient(), newSettingsRepository())
+    private val provider = OpencodeGoProvider(com.opendroid.ai.core.net.TestHttp.client(), newSettingsRepository())
 
     /** Never logged or asserted on directly; only its absence from failures is asserted. */
     private val apiKey = "oc_sk_test_0123456789abcdef"

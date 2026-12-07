@@ -26,7 +26,7 @@ import java.util.concurrent.atomic.AtomicLong
 class TextToSpeechEngine(
     private val context: Context,
     private val settingsRepository: SettingsRepository,
-    private val client: OkHttpClient = OkHttpClient(),
+    private val client: OkHttpClient = com.opendroid.ai.core.network.NetworkLock.newClient(),
     private val elevenLabsBaseUrl: String = "https://api.elevenlabs.io",
     dispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : TextToSpeech.OnInitListener {

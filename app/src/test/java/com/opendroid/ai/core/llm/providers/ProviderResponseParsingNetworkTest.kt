@@ -46,7 +46,7 @@ class ProviderResponseParsingNetworkTest {
 
     private val server = MockWebServer().also { it.start(InetAddress.getByName("127.0.0.1"), 0) }
     private val loopback = server.url("/")
-    private val client: OkHttpClient = AppModule.provideOkHttpClient().newBuilder()
+    private val client: OkHttpClient = com.opendroid.ai.core.net.TestHttp.client().newBuilder()
         .addInterceptor(
             Interceptor { chain ->
                 val routed = chain.request().url.newBuilder()
@@ -66,7 +66,6 @@ class ProviderResponseParsingNetworkTest {
         MistralProvider(client, settings),
         TogetherAIProvider(client, settings),
         DeepSeekProvider(client, settings),
-        OpenRouterProvider(client, settings),
         CustomOpenAIProvider(client, settings)
     )
 

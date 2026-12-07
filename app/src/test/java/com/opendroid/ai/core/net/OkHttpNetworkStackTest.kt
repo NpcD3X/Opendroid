@@ -35,7 +35,7 @@ import org.junit.Test
  */
 class OkHttpNetworkStackTest {
 
-    private val client = AppModule.provideOkHttpClient()
+    private val client = com.opendroid.ai.core.net.TestHttp.client()
     private val servers = mutableListOf<MockWebServer>()
 
     @After

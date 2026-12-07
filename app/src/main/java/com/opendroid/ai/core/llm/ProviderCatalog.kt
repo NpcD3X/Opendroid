@@ -30,7 +30,7 @@ object ProviderCatalog {
         ProviderSpec("Groq", "llama-3.3-70b-versatile"),
         // OpenRouter's auto-router always resolves to a live model, so this seed
         // cannot be retired out from under the user.
-        ProviderSpec("OpenRouter", "openrouter/auto"),
+        ProviderSpec("OpenRouter", "deepseek/deepseek-v4-flash-0731"),
         ProviderSpec("Together AI", "meta-llama/Llama-3-70b-chat-hf"),
         ProviderSpec("Cohere", "command-r-plus"),
         ProviderSpec("DeepSeek", "deepseek-chat"),

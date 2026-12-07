@@ -113,7 +113,7 @@ class ModelFetcherCustomEndpointTest {
             settingsRepository.updateConfig { config ->
                 config.copy(customEndpoints = config.customEndpoints + (provider to baseUrl))
             }
-            ModelFetcher(AppModule.provideOkHttpClient(), settingsRepository).fetchModels(provider)
+            ModelFetcher(com.opendroid.ai.core.net.TestHttp.client(), settingsRepository).fetchModels(provider)
         }
     }
 

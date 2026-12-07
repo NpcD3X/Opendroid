@@ -56,6 +56,11 @@ class LLMProviderFactory @Inject constructor(
     )
 
     fun getProviderByName(name: String): LLMProvider {
+        // Only OpenRouter is allowed; every other name is refused (fail closed).
+        if (ProviderCatalog.canonicalName(name) != "OpenRouter") {
+            Log.w(TAG, "Refusing non-OpenRouter provider.")
+            return UnknownProvider(name)
+        }
         val rawProvider = when (name) {
             "Anthropic Claude" -> claudeProvider.get()
             "OpenAI" -> openAIProvider.get()

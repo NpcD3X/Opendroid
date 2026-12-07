@@ -42,7 +42,7 @@ import org.junit.Test
 class CustomOpenAIProviderNetworkTest {
 
     private val server = MockWebServer().also { it.start(InetAddress.getByName("127.0.0.1"), 0) }
-    private val provider = CustomOpenAIProvider(AppModule.provideOkHttpClient(), newSettingsRepository())
+    private val provider = CustomOpenAIProvider(com.opendroid.ai.core.net.TestHttp.client(), newSettingsRepository())
 
     /** Never logged or asserted on directly; only its absence from failures is asserted. */
     private val apiKey = "sk-test-0123456789abcdef"
