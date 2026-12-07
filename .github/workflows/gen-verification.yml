@@ -32,6 +32,16 @@ jobs:
           testDebugUnitTest assembleDebug assembleDebugAndroidTest :app:lintDebug
           :app:assembleRelease -PallowUnsignedRelease --stacktrace
 
+      # The session reading this log cannot download artifacts, so print the file
+      # (gzip + base64) between markers, with a checksum to prove it arrived intact.
+      - name: Print result into the log
+        run: |
+          echo "=== SHA256 ==="
+          sha256sum gradle/verification-metadata.xml
+          echo "=== BEGIN ==="
+          gzip -9c gradle/verification-metadata.xml | base64 -w 120
+          echo "=== END ==="
+
       - name: Show size of result
         run: wc -l gradle/verification-metadata.xml; grep -c "<component " gradle/verification-metadata.xml
 
