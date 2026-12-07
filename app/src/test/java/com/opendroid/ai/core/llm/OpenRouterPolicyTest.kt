@@ -38,7 +38,7 @@ class OpenRouterPolicyTest {
     }
 
     @Test fun `audit line has no content fields`() {
-        val line = RequestAuditLog.format("t", OpenRouterPolicy.MODEL, "Inceptron", "EU", 120, "ok")
+        val line = RequestAuditLog.format("t", OpenRouterPolicy.MODEL, "Inceptron", "listed as EU", 120, "ok")
         assertTrue(line.contains("\"bytes\":120"))
         assertFalse(line.contains("content"))
         assertFalse(line.contains("messages"))

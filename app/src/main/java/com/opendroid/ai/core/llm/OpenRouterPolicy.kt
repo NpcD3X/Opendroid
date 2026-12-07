@@ -10,13 +10,13 @@ object OpenRouterPolicy {
     data class AllowedProvider(
         val slug: String,         // sent in provider.order / provider.only
         val displayName: String,  // what OpenRouter reports back as "provider"
-        val region: String,
+        val region: String, // as listed by OpenRouter; not confirmed per request
         val isFallback: Boolean
     )
 
     val PROVIDERS: List<AllowedProvider> = listOf(
-        AllowedProvider("inceptron/fp4", "Inceptron", "EU", isFallback = false),
-        AllowedProvider("baseten/fp8", "Baseten", "US", isFallback = true)
+        AllowedProvider("inceptron/fp4", "Inceptron", "listed as EU", isFallback = false),
+        AllowedProvider("baseten/fp8", "Baseten", "listed as US", isFallback = true)
     )
 
     fun isModelAllowed(model: String): Boolean = model == MODEL
@@ -52,6 +52,6 @@ object OpenRouterPolicy {
     /** What the user sees after each reply. */
     fun describe(p: AllowedProvider): String {
         val base = "${p.displayName} (${p.region}) · $MODEL"
-        return if (p.isFallback) "Notice: backup provider used. $base" else base
+        return if (p.isFallback) "Notice: backup provider used (${p.region}). $base" else base
     }
 }
