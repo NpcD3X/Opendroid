@@ -6,7 +6,6 @@ import com.opendroid.ai.actions.base.ActionResult
 import com.opendroid.ai.core.agent.ActionSchema
 import com.opendroid.ai.core.agent.ActionSequenceExecutor
 import com.opendroid.ai.core.agent.DeviceStateProvider
-import com.opendroid.ai.core.memory.NotificationIntelligence
 import com.opendroid.ai.core.memory.WorkingMemory
 import com.opendroid.ai.core.memory.graph.PersonalGrowthEngine
 import com.opendroid.ai.core.routine.*
@@ -22,7 +21,6 @@ class RoutineActionsTest {
     private val context: Context = ContextWrapper(null)
     private lateinit var habitDao: FakeHabitDao
     private lateinit var macroDao: FakeMacroDao
-    private lateinit var notificationDao: FakeNotificationDao
     private lateinit var memoryDao: FakeMemoryDao
     private lateinit var personalGrowthEngine: PersonalGrowthEngine
     private lateinit var actionSequenceExecutor: ActionSequenceExecutor
@@ -34,7 +32,6 @@ class RoutineActionsTest {
     fun setUp() {
         habitDao = FakeHabitDao()
         macroDao = FakeMacroDao()
-        notificationDao = FakeNotificationDao()
         memoryDao = FakeMemoryDao()
         val memoryRepository = MemoryRepository(
             memoryDao = memoryDao,
@@ -45,7 +42,6 @@ class RoutineActionsTest {
             memoryRepository = memoryRepository,
             sensitiveMemoryStore = FakeSensitiveMemoryStore(),
             workingMemory = WorkingMemory(context, DeviceStateProvider(context)),
-            notificationIntelligence = NotificationIntelligence(notificationDao, memoryRepository)
         )
         executedActions.clear()
 
@@ -61,7 +57,6 @@ class RoutineActionsTest {
             context = context,
             habitDao = habitDao,
             macroDao = macroDao,
-            notificationDao = notificationDao,
             personalGrowthEngine = dagger.Lazy { personalGrowthEngine },
             actionSequenceExecutor = dagger.Lazy { actionSequenceExecutor }
         )

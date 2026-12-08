@@ -574,16 +574,6 @@ class PlanModificationTest {
         assertFalse(needsApproval(AutoMode.YOLO, listOf(step("x2", "DELETE_FILE"))))
     }
 
-    // --- Re-validation of kept steps ---
-
-    @Test
-    fun `step result references are not resolved as contact names`() {
-        assertFalse(PlanValidator.needsContactResolution("\$s2_ask"))
-        assertFalse(PlanValidator.needsContactResolution("+15550100"))
-        assertFalse(PlanValidator.needsContactResolution("@handle"))
-        assertTrue(PlanValidator.needsContactResolution("John"))
-    }
-
     // --- The reported payload, decoded the way ReEvaluationEngine decodes it ---
 
     @Test

@@ -40,7 +40,6 @@ class PausedRoutineTest {
             context = context,
             habitDao = database.habitDao(),
             macroDao = database.macroDao(),
-            notificationDao = database.notificationDao(),
             personalGrowthEngine = dagger.Lazy { error("not used") },
             actionSequenceExecutor = dagger.Lazy { error("not used") }
         )

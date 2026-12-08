@@ -5,7 +5,6 @@ import android.content.ContextWrapper
 import com.opendroid.ai.actions.base.ActionResult
 import com.opendroid.ai.core.agent.ActionSequenceExecutor
 import com.opendroid.ai.core.agent.DeviceStateProvider
-import com.opendroid.ai.core.memory.NotificationIntelligence
 import com.opendroid.ai.core.memory.WorkingMemory
 import com.opendroid.ai.core.memory.graph.KnowledgeCategory
 import com.opendroid.ai.core.memory.graph.KnowledgeNode
@@ -32,7 +31,6 @@ class HabitRoutineEngineTest {
     private val context: Context = ContextWrapper(null)
     private lateinit var habitDao: FakeHabitDao
     private lateinit var macroDao: FakeMacroDao
-    private lateinit var notificationDao: FakeNotificationDao
     private lateinit var memoryDao: FakeMemoryDao
     private lateinit var personalGrowthEngine: PersonalGrowthEngine
     private lateinit var executedActions: MutableList<String>
@@ -44,7 +42,6 @@ class HabitRoutineEngineTest {
     fun setUp() {
         habitDao = FakeHabitDao()
         macroDao = FakeMacroDao()
-        notificationDao = FakeNotificationDao()
         memoryDao = FakeMemoryDao()
         val memoryRepository = MemoryRepository(
             memoryDao = memoryDao,
@@ -55,7 +52,6 @@ class HabitRoutineEngineTest {
             memoryRepository = memoryRepository,
             sensitiveMemoryStore = FakeSensitiveMemoryStore(),
             workingMemory = WorkingMemory(context, DeviceStateProvider(context)),
-            notificationIntelligence = NotificationIntelligence(notificationDao, memoryRepository)
         )
         executedActions = mutableListOf()
         actionSequenceExecutor = ActionSequenceExecutor(
@@ -70,7 +66,6 @@ class HabitRoutineEngineTest {
             context = context,
             habitDao = habitDao,
             macroDao = macroDao,
-            notificationDao = notificationDao,
             personalGrowthEngine = dagger.Lazy { personalGrowthEngine },
             actionSequenceExecutor = dagger.Lazy { actionSequenceExecutor }
         )
@@ -333,22 +328,10 @@ class HabitRoutineEngineTest {
     }
 
     @Test
-    fun `generateMorningBriefing composes formatted greeting and notifications`() = runBlocking {
-        notificationDao.insertNotification(
-            NotificationEntity(
-                id = 1,
-                packageName = "com.Slack",
-                appName = "Slack",
-                title = "Design Sync",
-                text = "Meeting in 15 minutes",
-                timestamp = System.currentTimeMillis()
-            )
-        )
-
+    fun `generateMorningBriefing composes a greeting without notification content`() = runBlocking {
         val briefing = engine.generateMorningBriefing("full")
         assertTrue(briefing.contains("briefing", ignoreCase = true))
-        assertTrue(briefing.contains("Slack", ignoreCase = true))
-        assertTrue(briefing.contains("Design Sync", ignoreCase = true))
+        assertFalse(briefing.contains("notification", ignoreCase = true))
     }
 }
 

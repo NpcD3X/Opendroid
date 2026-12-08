@@ -8,7 +8,6 @@ import com.opendroid.ai.core.memory.graph.MemoryTier
 import com.opendroid.ai.core.memory.graph.PersonalGrowthEngine
 import com.opendroid.ai.data.db.dao.HabitDao
 import com.opendroid.ai.data.db.dao.MacroDao
-import com.opendroid.ai.data.db.dao.NotificationDao
 import com.opendroid.ai.data.db.entities.HabitEventEntity
 import com.opendroid.ai.data.db.entities.HabitRoutineEntity
 import com.opendroid.ai.data.db.entities.MacroEntity
@@ -49,7 +48,6 @@ class HabitRoutineEngine @Inject constructor(
     @ApplicationContext private val context: Context,
     private val habitDao: HabitDao,
     private val macroDao: MacroDao,
-    private val notificationDao: NotificationDao,
     private val personalGrowthEngine: dagger.Lazy<PersonalGrowthEngine>,
     private val actionSequenceExecutor: dagger.Lazy<ActionSequenceExecutor>
 ) {
@@ -511,20 +509,10 @@ class HabitRoutineEngine @Inject constructor(
 
         sb.append("🌅 $greeting! Here is your briefing:\n\n")
 
-        // 1. Notifications
-        val recentNotifs = notificationDao.getRecentNotifications(5)
-        if (recentNotifs.isNotEmpty()) {
-            sb.append("🔔 Important Notifications (${recentNotifs.size}):\n")
-            recentNotifs.take(3).forEach { notif ->
-                sb.append("• ${notif.appName}: ${notif.title} - ${notif.text.take(60)}\n")
-            }
-            sb.append("\n")
-        }
-
-        // 2. Schedule summary placeholder
+        // 1. Schedule summary placeholder
         sb.append("📅 Schedule: Check calendar for today's upcoming meetings.\n\n")
 
-        // 3. Motivation / Productivity
+        // 2. Motivation / Productivity
         sb.append("✨ Have a focused and productive day!")
         return sb.toString()
     }

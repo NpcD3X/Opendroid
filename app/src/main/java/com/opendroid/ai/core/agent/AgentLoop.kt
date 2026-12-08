@@ -6,8 +6,6 @@ import com.opendroid.ai.actions.base.ActionResult
 import com.opendroid.ai.core.llm.LLMProviderFactory
 import com.opendroid.ai.core.llm.LLMRequest
 import com.opendroid.ai.core.llm.LLMResponse
-import com.opendroid.ai.core.llm.LatencyBudgetStatus
-import com.opendroid.ai.core.llm.OnDeviceModelRegistry
 import com.opendroid.ai.core.llm.PromptBudget
 import com.opendroid.ai.core.llm.ProviderCatalog
 import com.opendroid.ai.core.llm.ResponseFormat
@@ -359,17 +357,6 @@ interface ChatAgent {
     fun rejectProposedPlan()
     fun forgetSession(sessionId: String)
     fun cancelCurrentTask()
-
-    /** Id of the contact picker message the running task is waiting on, or null. */
-    val pendingContactPickerMessageId: StateFlow<String?>
-
-    /** Answers that picker with the tapped contact; false if [pickerMessageId] is not it. */
-    fun answerContactPicker(
-        pickerMessageId: String,
-        contact: Map<String, String>,
-        context: Context,
-        explicitSessionId: String?
-    ): Boolean
 }
 
 @Singleton
@@ -520,32 +507,6 @@ class AgentLoop @Inject constructor(
     // Silences speech in progress; set by the TTS service and called from cancelCurrentTask.
     var onStopSpeakingCallback: (() -> Unit)? = null
 
-    // The contact picker the running task is waiting on, if any. Only its card may answer,
-    // so a tap on an older card can never be read as an answer to this one.
-    private class ActiveContactPicker(val messageId: String)
-
-    @Volatile private var activeContactPicker: ActiveContactPicker? = null
-    private val _pendingContactPickerMessageId = MutableStateFlow<String?>(null)
-    override val pendingContactPickerMessageId: StateFlow<String?> = _pendingContactPickerMessageId.asStateFlow()
-
-    /**
-     * Answers the pending contact picker with the contact tapped on its card. Returns false,
-     * and does nothing, when [pickerMessageId] is not the picker currently waiting.
-     */
-    override fun answerContactPicker(
-        pickerMessageId: String,
-        contact: Map<String, String>,
-        context: Context,
-        explicitSessionId: String?
-    ): Boolean {
-        val picker = activeContactPicker
-        if (picker == null || picker.messageId != pickerMessageId) return false
-        // The contact rides with its own reply, so if several taps race, the one whose reply
-        // completes the prompt is also the one whose contact is acted on.
-        submitQuery(contact["name"].orEmpty().ifBlank { "Contact" }, context, explicitSessionId, contact)
-        return true
-    }
-
     /**
      * @param explicitSessionId The session this message actually belongs to (whatever chat
      * the caller was looking at when the user hit send), if the caller can determine it.
@@ -557,14 +518,12 @@ class AgentLoop @Inject constructor(
      * prompt is currently pending, and otherwise falls back to resolving "current".
      */
     override fun processQuery(query: String, context: Context, explicitSessionId: String?) =
-        submitQuery(query, context, explicitSessionId, tappedContact = null)
+        submitQuery(query, context, explicitSessionId)
 
-    /** [processQuery], carrying [tappedContact] when the reply is a tap on a picker card. */
     private fun submitQuery(
         query: String,
         context: Context,
-        explicitSessionId: String?,
-        tappedContact: Map<String, String>?
+        explicitSessionId: String?
     ) {
         // processQuery is also the delivery path for a reply to a pending
         // awaitUserResponse() prompt (see below). That's ONLY true when this message comes
@@ -651,7 +610,7 @@ class AgentLoop @Inject constructor(
                     // is nothing to buffer it for; just drop it.
                     val pending = pendingUserInput
                     if (pending != null && pending.requestId == pendingAtScheduleTime?.requestId) {
-                        pending.deferred.complete(UserReply(query, tappedContact))
+                        pending.deferred.complete(UserReply(query))
                     }
                     return@launch
                 }
@@ -1026,17 +985,11 @@ class AgentLoop @Inject constructor(
         try {
             val provider = llmProviderFactory.getActiveProvider()
             val relevantContext = memoryManager.getRelevantContext(userMsg.text)
-            val isOnDevice = ProviderCatalog.isOnDevice(provider.name)
+            val isOnDevice = false // on-device models were removed
 
             val config = settingsRepository.llmConfig.first()
-            val maxTokensForPlan = if (isOnDevice) {
-                PromptBudget.planOutputTokens(
-                    OnDeviceModelRegistry.contextWindowFor(config.selectedModelFor(provider.name))
-                )
-            } else {
-                1500
-            }
-            val plan = if (config.multiAgentModeEnabled && !isOnDevice) {
+            val maxTokensForPlan = 1500
+            val plan = if (config.multiAgentModeEnabled) {
                 kotlinx.coroutines.coroutineScope {
                     val plannerDeferred = async(Dispatchers.Default) {
                         provider.complete(
@@ -1106,7 +1059,6 @@ class AgentLoop @Inject constructor(
                         maxTokens = maxTokensForPlan
                     )
                 )
-                reportLocalPlanningLatency(response)
                 parsePlanFromLlmResponse(response.content, userMsg.text)
             }
 
@@ -1136,13 +1088,6 @@ class AgentLoop @Inject constructor(
             )
         } catch (e: Exception) {
             fallbackOrError(userMsg, context, e, sessionId)
-        }
-    }
-
-    private suspend fun reportLocalPlanningLatency(response: LLMResponse) {
-        val result = llmProviderFactory.recordPlanningLatency(response)
-        if (result?.status == LatencyBudgetStatus.EXCEEDED && result.message != null) {
-            onSpeakCallback?.invoke(result.message)
         }
     }
 
@@ -1794,11 +1739,7 @@ class AgentLoop @Inject constructor(
 
         repeat(MAX_NEEDS_INPUT_PROMPTS) {
             val needsInput = result as? ActionResult.NeedsInput ?: return result
-            val retry = if (needsInput.metadata["type"] == "contact_picker") {
-                handleContactPicker(needsInput, actionName, params, context, sessionId)
-            } else {
-                handleNeedsInput(needsInput, actionName, params, context, sessionId)
-            }
+            val retry = handleNeedsInput(needsInput, actionName, params, context, sessionId)
             result = retry.result
             params = retry.params
         }
@@ -1806,132 +1747,6 @@ class AgentLoop @Inject constructor(
         return ActionResult.Failure(
             errorMsg = "Too many input prompts for $actionName",
             fallback = "Try the command again with all required details."
-        )
-    }
-
-    /**
-     * Handle contact disambiguation when an action returns NeedsInput with contact_picker metadata.
-     * Shows options to user, waits for selection, stores preference, re-executes action.
-     */
-    private suspend fun handleContactPicker(
-        pickerResult: ActionResult.NeedsInput,
-        actionName: String,
-        originalParams: Map<String, String>,
-        context: Context,
-        sessionId: String
-    ): NeedsInputRetry {
-        val meta = pickerResult.metadata
-        val matchesJson = meta["matches"] ?: return NeedsInputRetry(pickerResult, originalParams)
-        val query = meta["query"] ?: ""
-
-        // Parse the matches back from JSON
-        val matches: List<Map<String, String>> = try {
-            Json { ignoreUnknownKeys = true }
-                .decodeFromString<List<Map<String, String>>>(matchesJson)
-        } catch (e: Exception) {
-            android.util.Log.e("AgentLoop", "Failed to parse contact matches: ${e.message}")
-            return NeedsInputRetry(pickerResult, originalParams)
-        }
-
-        if (matches.isEmpty()) return NeedsInputRetry(pickerResult, originalParams)
-
-        // Show picker question to user via chat
-        val optionsText = pickerResult.options.joinToString("\n")
-        val picker = ActiveContactPicker(UUID.randomUUID().toString())
-        val pickerMsg = ChatMessage(
-            id = picker.messageId,
-            text = "${pickerResult.question}\n\n$optionsText",
-            sender = ChatMessage.Sender.AGENT,
-            modelBadge = "System",
-            contactPickerData = matchesJson
-        )
-        activeContactPicker = picker
-        _pendingContactPickerMessageId.value = picker.messageId
-        val reply = try {
-            conversationRepository.insertMessage(sessionId, pickerMsg)
-            onSpeakCallback?.invoke(pickerResult.question)
-
-            // Wait for user response
-            awaitUserReply(sessionId)
-        } finally {
-            if (activeContactPicker === picker) {
-                activeContactPicker = null
-                _pendingContactPickerMessageId.value = null
-            }
-        }
-        val userSelection = reply.text
-
-        // Save user's response as a chat message
-        val userPickMsg = ChatMessage(
-            id = UUID.randomUUID().toString(),
-            text = userSelection,
-            sender = ChatMessage.Sender.USER
-        )
-        conversationRepository.insertMessage(sessionId, userPickMsg)
-
-        // Resolve user selection to a contact. A tap on this picker's card carries the
-        // contact itself; typed answers are matched against this picker's own list.
-        val selectedContact = ContactPickerSelection.resolve(reply, matches)
-
-        if (selectedContact == null && reply.contact == null && isContactPickerRefusal(userSelection)) {
-            return NeedsInputRetry(
-                ActionResult.Declined("Action cancelled by user response: $userSelection"),
-                originalParams
-            )
-        }
-
-        if (selectedContact == null) {
-            // Couldn't match — tell user and fail gracefully
-            val failMsg = ChatMessage(
-                id = UUID.randomUUID().toString(),
-                text = "I didn't catch that. Please try again with the contact's name.",
-                sender = ChatMessage.Sender.AGENT,
-                modelBadge = "System"
-            )
-            conversationRepository.insertMessage(sessionId, failMsg)
-            return NeedsInputRetry(
-                ActionResult.Failure(
-                    errorMsg = "Contact selection not understood",
-                    fallback = "Please try the command again"
-                ),
-                originalParams
-            )
-        }
-
-        val phone = selectedContact["phone"] ?: return NeedsInputRetry(
-            ActionResult.Failure(
-                errorMsg = "No phone number for selected contact",
-                fallback = "Try again"
-            ),
-            originalParams
-        )
-        val name = selectedContact["name"] ?: "Contact"
-
-        // Remember this choice for next time
-        memoryManager.storeContactPreference(
-            query = query,
-            contact = Contact(name = name, phoneNumber = phone, lookupKey = selectedContact["lookupKey"])
-        )
-
-        // Confirm selection to user
-        val confirmMsg = ChatMessage(
-            id = UUID.randomUUID().toString(),
-            text = "Got it! Using $name.",
-            sender = ChatMessage.Sender.AGENT,
-            modelBadge = "System"
-        )
-        conversationRepository.insertMessage(sessionId, confirmMsg)
-
-        // Re-execute the original action with resolved contact
-        val resolvedParams = originalParams.toMutableMap()
-        resolvedParams["contact"] = phone
-        if (meta.containsKey("message")) {
-            resolvedParams["message"] = meta["message"]!!
-        }
-
-        return NeedsInputRetry(
-            actionDispatcher.execute(actionName, resolvedParams, context),
-            resolvedParams
         )
     }
 

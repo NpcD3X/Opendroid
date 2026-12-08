@@ -2,16 +2,12 @@ package com.opendroid.ai.core.llm
 
 import android.util.Log
 import com.opendroid.ai.actions.ActionDispatcher
-import com.opendroid.ai.core.agent.ActionSchema
 import com.opendroid.ai.core.agent.DeviceStateProvider
 import com.opendroid.ai.core.agent.IntentClassifier
 import com.opendroid.ai.core.llm.error.LLMErrorMapper
 import com.opendroid.ai.core.llm.error.SecretRegistry
 import com.opendroid.ai.core.llm.providers.*
-import com.opendroid.ai.core.llm.providers.HybridOnDeviceProvider
-import com.opendroid.ai.core.llm.providers.LiteRTLMProvider
 import com.opendroid.ai.data.models.LLMConfig
-import com.opendroid.ai.data.models.selectedModelFor
 import com.opendroid.ai.data.repository.SettingsRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -26,24 +22,8 @@ import javax.inject.Singleton
 
 @Singleton
 class LLMProviderFactory @Inject constructor(
-    private val claudeProvider: Provider<ClaudeProvider>,
-    private val openAIProvider: Provider<OpenAIProvider>,
-    private val geminiProvider: Provider<GeminiProvider>,
-    private val mistralProvider: Provider<MistralProvider>,
-    private val groqProvider: Provider<GroqProvider>,
-    private val ollamaProvider: Provider<OllamaProvider>,
     private val openRouterProvider: Provider<OpenRouterProvider>,
-    private val togetherAIProvider: Provider<TogetherAIProvider>,
-    private val cohereProvider: Provider<CohereProvider>,
-    private val deepSeekProvider: Provider<DeepSeekProvider>,
-    private val copilotProvider: Provider<CopilotProvider>,
-    private val opencodeGoProvider: Provider<OpencodeGoProvider>,
-    private val customOpenAIProvider: Provider<CustomOpenAIProvider>,
-    private val gemmaProvider: Provider<GemmaProvider>,
-    private val liteRTLMProvider: Provider<LiteRTLMProvider>,
-    private val hybridOnDeviceProvider: Provider<HybridOnDeviceProvider>,
     private val settingsRepository: SettingsRepository,
-    private val onDeviceLatencyTracker: OnDeviceLatencyTracker,
     private val actionDispatcher: dagger.Lazy<ActionDispatcher>,
     private val intentClassifier: dagger.Lazy<IntentClassifier>,
     private val deviceStateProvider: DeviceStateProvider
@@ -56,39 +36,14 @@ class LLMProviderFactory @Inject constructor(
     )
 
     fun getProviderByName(name: String): LLMProvider {
-        // Only OpenRouter is allowed; every other name is refused (fail closed).
-        if (ProviderCatalog.canonicalName(name) != "OpenRouter") {
-            Log.w(TAG, "Refusing non-OpenRouter provider.")
+        // Only OpenRouter exists. Any other saved name is refused and never routed to
+        // another vendor (fail closed).
+        if (ProviderCatalog.canonicalName(name) != ProviderCatalog.OPENROUTER) {
+            Log.w(TAG, "Unknown LLM provider persisted; refusing to route it to another vendor.")
             return UnknownProvider(name)
         }
-        val rawProvider = when (name) {
-            "Anthropic Claude" -> claudeProvider.get()
-            "OpenAI" -> openAIProvider.get()
-            "Google Gemini" -> geminiProvider.get()
-            "Mistral AI" -> mistralProvider.get()
-            "Groq" -> groqProvider.get()
-            "Ollama" -> ollamaProvider.get()
-            "OpenRouter" -> openRouterProvider.get()
-            "Together AI" -> togetherAIProvider.get()
-            "Cohere" -> cohereProvider.get()
-            "DeepSeek" -> deepSeekProvider.get()
-            "Copilot API" -> copilotProvider.get()
-            "Opencode-Go" -> opencodeGoProvider.get()
-            "Custom OpenAI Compatible" -> customOpenAIProvider.get()
-            // Hybrid on-device: both old and new names map here
-            "On-Device AI",
-            "Gemma 4 (On-device)" -> hybridOnDeviceProvider.get()
-            // Direct backend access (for advanced users / testing)
-            "LiteRT-LM (On-device)" -> liteRTLMProvider.get()
-            else -> {
-                // A name this build doesn't know, such as a provider renamed or removed
-                // without a ProviderCatalog alias. Never substitute another vendor (#82).
-                Log.w(TAG, "Unknown LLM provider persisted; refusing to route it to another vendor.")
-                return UnknownProvider(name)
-            }
-        }
         return WrappedLLMProvider(
-            delegate = rawProvider,
+            delegate = openRouterProvider.get(),
             configProvider = { settingsRepository.llmConfig.first() },
             requestRewriter = planningRequestRewriter::rewrite
         )
@@ -100,49 +55,11 @@ class LLMProviderFactory @Inject constructor(
     }
 
     /**
-     * Returns the active planner followed only by explicitly configured,
-     * available fallbacks. Risk is evaluated before any alternate provider is
-     * contacted; high-impact plans never cross a provider boundary silently.
+     * The planner is the only provider. There are no alternate providers: a request
+     * that fails is not retried somewhere else.
      */
-    suspend fun getPlanningProviders(actionNames: Collection<String>): List<LLMProvider> {
-        val config = settingsRepository.llmConfig.first()
-        val activeName = ProviderCatalog.canonicalName(config.activeProvider)
-        val active = getProviderByName(activeName)
-        val risk = ActionSchema.highestRisk(actionNames)
-        val fallbackNames = ProviderSelectionPolicy.explicitFallbacks(
-            activeProvider = activeName,
-            configuredFallbacks = config.fallbackProviders,
-            risk = risk
-        )
-
-        val availableFallbacks = fallbackNames.mapNotNull { providerName ->
-            if (!isConfigured(config, providerName)) return@mapNotNull null
-            val provider = getProviderByName(providerName)
-            provider.takeIf { runCatching { it.isAvailable() }.getOrDefault(false) }
-        }
-        return listOf(active) + availableFallbacks
-    }
-
-    suspend fun recordPlanningLatency(response: LLMResponse): LatencyBudgetResult? =
-        runCatching { onDeviceLatencyTracker.recordPlanning(response) }.getOrNull()
-
-    private fun isConfigured(config: LLMConfig, providerName: String): Boolean {
-        val provider = ProviderCatalog.canonicalName(providerName)
-        if (ProviderCatalog.isOnDevice(provider)) return true
-        return when (provider) {
-            "Ollama" -> config.ollamaUrl.isNotBlank()
-            "Copilot API" -> config.copilotUrl.isNotBlank()
-            "Custom OpenAI Compatible" ->
-                config.customEndpoints[provider].orEmpty().isNotBlank() &&
-                    config.apiKeys[provider].orEmpty().isNotBlank()
-            else -> {
-                val model = config.selectedModelFor(provider)
-                !ProviderCatalog.requiresApiKey(provider) ||
-                    (provider == "Google Gemini" && model == "gemini-nano") ||
-                    config.apiKeys[provider].orEmpty().isNotBlank()
-            }
-        }
-    }
+    suspend fun getPlanningProviders(@Suppress("UNUSED_PARAMETER") actionNames: Collection<String>): List<LLMProvider> =
+        listOf(getActiveProvider())
 
     private companion object {
         const val TAG = "LLMProviderFactory"
@@ -242,28 +159,13 @@ class WrappedLLMProvider(
     private suspend fun resolveRequest(request: LLMRequest): LLMRequest {
         val config = configProvider()
         val provider = ProviderCatalog.canonicalName(name)
-        val model = config.selectedModelFor(provider)
-        val endpoint = when (provider) {
-            "Custom OpenAI Compatible" -> config.customEndpoints[provider].orEmpty().trim()
-            "Copilot API" -> config.copilotUrl.trim()
-            "Ollama" -> config.ollamaUrl.trim()
-            else -> config.customEndpoints[provider].orEmpty().trim()
-        }
+        val model = OpenRouterPolicy.MODEL
         val apiKey = config.apiKeys[provider].orEmpty()
-
-        if (ProviderCatalog.requiresApiKey(provider) &&
-            !(provider == "Google Gemini" && model == "gemini-nano") &&
-            apiKey.isBlank()
-        ) {
-            throw LLMErrorMapper.authMissing(provider, model)
-        }
-        if (provider in setOf("Custom OpenAI Compatible", "Copilot API", "Ollama") && endpoint.isBlank()) {
-            throw LLMErrorMapper.requestInvalid(provider, model)
-        }
+        if (apiKey.isBlank()) throw LLMErrorMapper.authMissing(provider, model)
 
         return requestRewriter(request).copy(
             model = model,
-            providerConfig = ProviderRequestConfig(apiKey = apiKey, endpoint = endpoint)
+            providerConfig = ProviderRequestConfig(apiKey = apiKey, endpoint = "")
         )
     }
 

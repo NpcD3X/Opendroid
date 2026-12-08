@@ -13,42 +13,30 @@ class ForegroundStartTest {
     private fun notAllowed() = IllegalStateException("startForeground() not allowed due to mAllowStartForeground false")
 
     @Test
-    fun `android 14 and later try microphone first and fall back to special use`() {
-        assertEquals(
-            listOf(ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE),
-            ForegroundStart.typesFor(sdk = 35, micGranted = true)
-        )
-        assertEquals(
-            listOf(ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE),
-            ForegroundStart.typesFor(sdk = 34, micGranted = false)
-        )
+    fun `android 14 and later start as special use only, never microphone`() {
+        assertEquals(listOf(ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE), ForegroundStart.typesFor(sdk = 35))
+        assertEquals(listOf(ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE), ForegroundStart.typesFor(sdk = 34))
     }
 
     @Test
-    fun `android 11 to 13 use microphone and older versions start untyped`() {
-        assertEquals(listOf(ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE), ForegroundStart.typesFor(sdk = 33, micGranted = true))
-        assertEquals(listOf<Int?>(null), ForegroundStart.typesFor(sdk = 29, micGranted = true))
+    fun `older versions start untyped`() {
+        assertEquals(listOf<Int?>(null), ForegroundStart.typesFor(sdk = 33))
+        assertEquals(listOf<Int?>(null), ForegroundStart.typesFor(sdk = 29))
     }
 
     @Test
-    fun `a boot start refused for microphone falls back to special use`() {
+    fun `an allowed start is reported as started`() {
         val attempted = mutableListOf<Int?>()
 
-        val started = ForegroundStart.startFirstAllowed(ForegroundStart.typesFor(sdk = 35, micGranted = true)) { type ->
-            attempted += type
-            if (type == ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) throw notAllowed()
-        }
+        val started = ForegroundStart.startFirstAllowed(ForegroundStart.typesFor(sdk = 35)) { type -> attempted += type }
 
         assertTrue(started)
-        assertEquals(
-            listOf(ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE),
-            attempted
-        )
+        assertEquals(listOf<Int?>(ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE), attempted)
     }
 
     @Test
     fun `a sticky restart refused for every type reports failure instead of throwing`() {
-        val started = ForegroundStart.startFirstAllowed(ForegroundStart.typesFor(sdk = 35, micGranted = true)) {
+        val started = ForegroundStart.startFirstAllowed(ForegroundStart.typesFor(sdk = 35)) {
             throw notAllowed()
         }
 
@@ -57,7 +45,7 @@ class ForegroundStartTest {
 
     @Test
     fun `a refused start on android 12 and 13 reports failure instead of throwing`() {
-        val started = ForegroundStart.startFirstAllowed(ForegroundStart.typesFor(sdk = 31, micGranted = true)) {
+        val started = ForegroundStart.startFirstAllowed(ForegroundStart.typesFor(sdk = 31)) {
             throw notAllowed()
         }
 
@@ -65,15 +53,11 @@ class ForegroundStartTest {
     }
 
     @Test
-    fun `a missing mic permission still falls back to special use`() {
-        val attempted = mutableListOf<Int?>()
-
-        val started = ForegroundStart.startFirstAllowed(ForegroundStart.typesFor(sdk = 34, micGranted = true)) { type ->
-            attempted += type
-            if (type == ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) throw SecurityException("mic not in use")
+    fun `a security exception on start reports failure instead of throwing`() {
+        val started = ForegroundStart.startFirstAllowed(ForegroundStart.typesFor(sdk = 34)) {
+            throw SecurityException("not allowed")
         }
 
-        assertTrue(started)
-        assertEquals(ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE, attempted.last())
+        assertFalse(started)
     }
 }

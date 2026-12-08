@@ -53,13 +53,11 @@ import com.opendroid.ai.core.agent.PlanApprovalSummary
 import com.opendroid.ai.core.agent.guidance
 import com.opendroid.ai.core.agent.primaryAction
 import com.opendroid.ai.core.agent.title
-import com.opendroid.ai.core.voice.SpeechRecognitionEngine
 import com.opendroid.ai.data.models.AutoMode
 import com.opendroid.ai.data.models.ChatMessage
 import com.opendroid.ai.data.models.effectiveGrantedActions
 import com.opendroid.ai.data.models.resolvedAutoMode
 import com.opendroid.ai.data.repository.ChatSession
-import com.opendroid.ai.ui.components.ContactPickerCard
 import com.opendroid.ai.ui.theme.*
 import com.opendroid.ai.ui.viewmodel.ChatViewModel
 import kotlinx.coroutines.delay
@@ -95,7 +93,7 @@ fun ChatScreen(
 
     val listState = rememberLazyListState()
     var inputQuery by remember { mutableStateOf("") }
-    var isListening by remember { mutableStateOf(false) }
+    val isListening = false // voice input was removed; typed input only
     var transcriptionText by remember { mutableStateOf("") }
     var voiceError by remember { mutableStateOf<String?>(null) }
     var showChatMenu by remember { mutableStateOf(false) }
@@ -160,40 +158,6 @@ fun ChatScreen(
             (if (chatError != null) 1 else 0)
         if (totalItems > 0) {
             listState.animateScrollToItem(totalItems - 1)
-        }
-    }
-
-    val speechRecognizer = remember { SpeechRecognitionEngine(context) }
-    
-    val recordAudioPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { isGranted ->
-        if (isGranted) {
-            isListening = true
-            voiceError = null
-            transcriptionText = ""
-            speechRecognizer.startListening(
-                onResult = { text ->
-                    isListening = false
-                    mergeDictatedText(text)
-                    transcriptionText = ""
-                },
-                onPartialResult = { partial ->
-                    transcriptionText = partial
-                },
-                onError = { err ->
-                    isListening = false
-                    mergeDictatedText(transcriptionText)
-                    transcriptionText = ""
-                    voiceError = err
-                }
-            )
-        }
-    }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            speechRecognizer.destroy()
         }
     }
 
@@ -509,45 +473,7 @@ fun ChatScreen(
                         FloatingOrb(
                             isListening = isListening,
                             agentState = visibleAgentState,
-                            onClick = {
-                                if (isListening) {
-                                    // True cancel: no final result will be delivered for this
-                                    // session, so whatever partial transcript we already have is
-                                    // handed back to the input field instead of being lost.
-                                    speechRecognizer.cancel()
-                                    isListening = false
-                                    mergeDictatedText(transcriptionText)
-                                    transcriptionText = ""
-                                } else {
-                                    val audioPerm = ContextCompat.checkSelfPermission(
-                                        context,
-                                        Manifest.permission.RECORD_AUDIO
-                                    )
-                                    if (audioPerm == PackageManager.PERMISSION_GRANTED) {
-                                        isListening = true
-                                        voiceError = null
-                                        transcriptionText = ""
-                                        speechRecognizer.startListening(
-                                            onResult = { text ->
-                                                isListening = false
-                                                mergeDictatedText(text)
-                                                transcriptionText = ""
-                                            },
-                                            onPartialResult = { partial ->
-                                                transcriptionText = partial
-                                            },
-                                            onError = { err ->
-                                                isListening = false
-                                                mergeDictatedText(transcriptionText)
-                                                transcriptionText = ""
-                                                voiceError = err
-                                            }
-                                        )
-                                    } else {
-                                        recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                    }
-                                }
-                            }
+                            onClick = {}
                         )
 
                         Spacer(modifier = Modifier.width(12.dp))
@@ -750,36 +676,6 @@ fun ChatBubble(
     }
     val textColor = TextPrimary
     val timeFormat = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
-
-    // If this is a contact picker message, render the ContactPickerCard instead
-    if (isAgent && message.contactPickerData != null) {
-        val matches: List<Map<String, String>> = try {
-            Json { ignoreUnknownKeys = true }
-                .decodeFromString<List<Map<String, String>>>(message.contactPickerData)
-        } catch (_: Exception) {
-            emptyList()
-        }
-
-        if (matches.isNotEmpty()) {
-            // Extract query from text ("Which 'dad' do you mean?" ? "dad")
-            val query = Regex("Which '(.*?)'").find(message.text)?.groupValues?.getOrNull(1) ?: "contact"
-
-            // Only the picker the agent is waiting on takes taps; older cards stay visible
-            // but inert, so they cannot answer a newer picker or start a new query.
-            val pendingPickerId = viewModel?.pendingContactPickerMessageId?.collectAsState()?.value
-            ContactPickerCard(
-                query = query,
-                matches = matches,
-                enabled = pendingPickerId == message.id,
-                onContactSelected = { selected ->
-                    if (viewModel != null && context != null) {
-                        viewModel.selectContact(message.id, selected, context)
-                    }
-                }
-            )
-            return
-        }
-    }
 
     Column(
         modifier = Modifier.fillMaxWidth(),

@@ -220,8 +220,6 @@ fun MemoryScreen(
 fun WorkingMemoryView(viewModel: MemoryViewModel) {
     val activePlan by viewModel.activePlan.collectAsState()
     val workingMemory = viewModel.workingMemory
-    // Recompose the location row when the background geocode lands
-    val resolvedLocation by workingMemory.resolvedLocation.collectAsState()
     
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -261,15 +259,6 @@ fun WorkingMemoryView(viewModel: MemoryViewModel) {
                     ) {
                         StateItem("Connectivity", workingMemory.connectivity, AccentCyan)
                         StateItem("Internet", if (workingMemory.isInternetAvailable) "Available" else "NOT AVAILABLE", if (workingMemory.isInternetAvailable) AccentCyan else AccentRed)
-                    }
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        key(resolvedLocation) {
-                            StateItem("Location Context", workingMemory.locationContext, TextSecondary)
-                        }
                     }
                 }
             }

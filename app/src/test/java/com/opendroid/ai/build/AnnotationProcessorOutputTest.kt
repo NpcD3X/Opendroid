@@ -108,19 +108,16 @@ class AnnotationProcessorOutputTest {
         loadGenerated("com.opendroid.ai.Hilt_MainActivity")
         loadGenerated("com.opendroid.ai.accessibility.Hilt_OpenDroidAccessibilityService")
         loadGenerated("com.opendroid.ai.core.service.Hilt_OpenDroidService")
-        loadGenerated("com.opendroid.ai.core.service.Hilt_OpenDroidNotificationListener")
     }
 
     @Test
     fun `Hilt generates view model bindings`() {
         val viewModels = listOf(
-            "AutoReplyViewModel",
             "ChatViewModel",
             "CrashLogViewModel",
             "HistoryViewModel",
             "MacroViewModel",
             "MemoryViewModel",
-            "NotificationHistoryViewModel",
             "PlanViewModel",
             "SettingsViewModel"
         )

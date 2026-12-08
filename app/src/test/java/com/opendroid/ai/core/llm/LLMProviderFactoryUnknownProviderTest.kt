@@ -34,22 +34,22 @@ import org.junit.Test
 /**
  * A saved provider name this build doesn't know (a provider renamed or removed in a
  * release without a [ProviderCatalog] alias) must fail as a configuration error. It
- * used to fall back to Google Gemini with the user's Gemini key, a vendor they never
- * chose (#82).
+ * used to fall back to another vendor with the user's key for it, a vendor they never
+ * chose (#82). Only OpenRouter exists now, so every other saved name is unknown.
  */
 class LLMProviderFactoryUnknownProviderTest {
 
-    private var geminiRequests = 0
+    private var openRouterRequests = 0
 
     @Test
-    fun `an unknown saved provider fails as misconfigured and never reaches Gemini`() {
+    fun `an unknown saved provider fails as misconfigured and never reaches OpenRouter`() {
         val factory = newFactory(savedActiveProvider = "Requesty")
 
         val failure = runCatching {
             runBlocking { factory.getActiveProvider().complete(request()) }
         }.exceptionOrNull()
 
-        assertRejectedWithoutGemini(failure)
+        assertRejectedWithoutOpenRouter(failure)
     }
 
     @Test
@@ -60,7 +60,7 @@ class LLMProviderFactoryUnknownProviderTest {
             runBlocking { factory.getActiveProvider().streamComplete(request()).collect {} }
         }.exceptionOrNull()
 
-        assertRejectedWithoutGemini(failure)
+        assertRejectedWithoutOpenRouter(failure)
     }
 
     @Test
@@ -73,7 +73,7 @@ class LLMProviderFactoryUnknownProviderTest {
             }
         }.exceptionOrNull()
 
-        assertRejectedWithoutGemini(failure)
+        assertRejectedWithoutOpenRouter(failure)
     }
 
     @Test
@@ -86,7 +86,7 @@ class LLMProviderFactoryUnknownProviderTest {
             }
         }.exceptionOrNull()
 
-        assertRejectedWithoutGemini(failure)
+        assertRejectedWithoutOpenRouter(failure)
     }
 
     @Test
@@ -96,7 +96,7 @@ class LLMProviderFactoryUnknownProviderTest {
         val available = runBlocking { factory.getActiveProvider().isAvailable() }
 
         assertFalse(available)
-        assertEquals(0, geminiRequests)
+        assertEquals(0, openRouterRequests)
     }
 
     @Test
@@ -120,8 +120,8 @@ class LLMProviderFactoryUnknownProviderTest {
         assertFalse(failure.retryable)
     }
 
-    private fun assertRejectedWithoutGemini(failure: Throwable?) {
-        assertEquals(0, geminiRequests)
+    private fun assertRejectedWithoutOpenRouter(failure: Throwable?) {
+        assertEquals(0, openRouterRequests)
         assertTrue("Expected an LLMException, got $failure", failure is LLMException)
         assertEquals(LLMError.ProviderUnrecognized, (failure as LLMException).error)
     }
@@ -133,36 +133,17 @@ class LLMProviderFactoryUnknownProviderTest {
             settings.updateConfig { it.copy(activeProvider = savedActiveProvider) }
         }
         return LLMProviderFactory(
-            claudeProvider = unused("Claude"),
-            openAIProvider = unused("OpenAI"),
-            geminiProvider = Provider {
-                geminiRequests++
-                throw AssertionError("Gemini must not be used for an unknown provider")
+            openRouterProvider = Provider {
+                openRouterRequests++
+                throw AssertionError("OpenRouter must not be used for an unknown provider")
             },
-            mistralProvider = unused("Mistral"),
-            groqProvider = unused("Groq"),
-            ollamaProvider = unused("Ollama"),
-            openRouterProvider = unused("OpenRouter"),
-            togetherAIProvider = unused("Together"),
-            cohereProvider = unused("Cohere"),
-            deepSeekProvider = unused("DeepSeek"),
-            copilotProvider = unused("Copilot"),
-            opencodeGoProvider = unused("Opencode-Go"),
-            customOpenAIProvider = unused("Custom"),
-            gemmaProvider = unused("Gemma"),
-            liteRTLMProvider = unused("LiteRT-LM"),
-            hybridOnDeviceProvider = unused("Hybrid"),
             settingsRepository = settings,
-            onDeviceLatencyTracker = OnDeviceLatencyTracker(settings),
             actionDispatcher = dagger.Lazy<ActionDispatcher> { throw AssertionError("unused") },
             intentClassifier = dagger.Lazy<IntentClassifier> { throw AssertionError("unused") },
             // Only used to rewrite planning prompts, which this test never sends.
             deviceStateProvider = DeviceStateProvider(ContextWrapper(null))
         )
     }
-
-    private fun <T> unused(name: String): Provider<T> =
-        Provider { throw AssertionError("$name must not be used") }
 
     private fun request() = LLMRequest(
         systemPrompt = "constant",
@@ -183,7 +164,7 @@ class LLMProviderFactoryUnknownProviderTest {
         runStartupMigration = false
     )
 
-    /** The user has a Gemini key: exactly the situation where the old fallback leaked. */
+    /** The user has another vendor's key: exactly the situation where the old fallback leaked. */
     private class FixedKeyCredentialStore(
         private val keys: Map<String, String>
     ) : ProviderCredentialStore {

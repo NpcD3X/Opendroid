@@ -90,7 +90,7 @@ class CrashLogRedactorTest {
 
     @Test
     fun `leaves an ordinary stack frame alone`() {
-        val frame = "\tat com.opendroid.ai.core.llm.providers.OpenAIProvider.execute(OpenAIProvider.kt:65)"
+        val frame = "\tat com.opendroid.ai.core.llm.providers.OpenRouterProvider.execute(OpenRouterProvider.kt:65)"
         assertEquals(frame, CrashLogRedactor.redact(frame))
     }
 
