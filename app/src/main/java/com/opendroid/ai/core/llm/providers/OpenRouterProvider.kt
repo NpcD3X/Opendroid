@@ -21,11 +21,12 @@ import javax.inject.Singleton
 @Singleton
 class OpenRouterProvider @Inject constructor(
     private val client: OkHttpClient,
-    private val settingsRepository: SettingsRepository
+    private val settingsRepository: SettingsRepository,
+    private val auditLog: RequestAuditLog
 ) : LLMProvider {
 
     override val name: String = "OpenRouter"
-    override val availableModels: List<String> = listOf("google/gemini-2.0-flash-exp:free", "meta-llama/llama-3-8b-instruct:free", "gryphe/mythomax-l2-13b:free")
+    override val availableModels: List<String> = listOf(OpenRouterPolicy.MODEL)
 
     private val gson = Gson()
     private val mediaType = "application/json; charset=utf-8".toMediaType()
@@ -40,13 +41,14 @@ class OpenRouterProvider @Inject constructor(
 
         val messagesList = request.messages.toOpenAIMessages(request.systemPrompt)
 
-        val selectedModel = request.model?.takeIf { it.isNotBlank() } ?: "google/gemini-2.0-flash-exp:free"
+        val selectedModel = OpenRouterPolicy.MODEL // fixed; a saved or requested model name is ignored
 
         val requestBodyMap = mutableMapOf<String, Any>(
             "model" to selectedModel,
             "messages" to messagesList,
             "temperature" to request.temperature,
-            "max_tokens" to request.maxTokens
+            "max_tokens" to request.maxTokens,
+            "provider" to OpenRouterPolicy.providerObject()
         )
         if (request.responseFormat == ResponseFormat.JSON) {
             requestBodyMap["response_format"] = mapOf("type" to "json_object")
@@ -56,8 +58,6 @@ class OpenRouterProvider @Inject constructor(
         val httpRequest = Request.Builder()
             .url("https://openrouter.ai/api/v1/chat/completions")
             .header("Authorization", "Bearer $apiKey")
-            .header("HTTP-Referer", "https://opendroid.ai")
-            .header("X-Title", "OpenDroid")
             .post(bodyJson.toRequestBody(mediaType))
             .build()
 
@@ -72,13 +72,22 @@ class OpenRouterProvider @Inject constructor(
             }
             val responseBody = response.body.string()
             if (responseBody.isBlank()) throw IOException("Empty response body from OpenRouter")
+            val reported = runCatching {
+                com.google.gson.JsonParser.parseString(responseBody).asJsonObject.get("provider")?.asString
+            }.getOrNull()
+            val matched = OpenRouterPolicy.match(reported)
+            if (matched == null) {
+                auditLog.append(selectedModel, reported ?: "unknown", "?", bodyJson.length, "blocked: provider not on list")
+                throw OpenRouterPolicy.DisallowedProviderException(reported)
+            }
+            auditLog.append(selectedModel, matched.displayName, matched.region, bodyJson.length, "ok")
             val completion = ProviderResponseParser.openAiChatCompletion(responseBody, name, selectedModel)
 
             LLMResponse(
                 content = completion.content,
                 tokensUsed = completion.tokensUsed,
                 model = selectedModel,
-                provider = name,
+                provider = OpenRouterPolicy.describe(matched),
                 latencyMs = System.currentTimeMillis() - startTime
             )
         }

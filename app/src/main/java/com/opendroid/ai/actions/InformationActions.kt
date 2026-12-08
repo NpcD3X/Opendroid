@@ -89,16 +89,8 @@ class InformationActions @Inject constructor() {
             }
 
             return try {
-                val weatherCondition = try {
-                    val url = java.net.URL("https://wttr.in/${URLEncoder.encode(location, "UTF-8")}?format=%C,+%t")
-                    val connection = url.openConnection() as java.net.HttpURLConnection
-                    connection.connectTimeout = 3000
-                    connection.readTimeout = 3000
-                    connection.inputStream.bufferedReader().use { it.readText().trim() }
-                } catch (e: Exception) {
-                    Log.e("GetWeather", "Failed to fetch weather from wttr.in: ${e.message}")
-                    "Unknown"
-                }
+                // No direct weather request: this app only connects to OpenRouter.
+                val weatherCondition = "Unknown"
 
                 val query = URLEncoder.encode("weather in $location", "UTF-8")
                 val intent = Intent(Intent.ACTION_VIEW, "https://www.google.com/search?q=$query".toUri()).apply {

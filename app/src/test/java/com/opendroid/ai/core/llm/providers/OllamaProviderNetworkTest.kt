@@ -32,7 +32,7 @@ import org.junit.Test
 class OllamaProviderNetworkTest {
 
     private val server = MockWebServer().also { it.start(InetAddress.getByName("127.0.0.1"), 0) }
-    private val sharedClient = AppModule.provideOkHttpClient()
+    private val sharedClient = com.opendroid.ai.core.net.TestHttp.client()
     private val provider = OllamaProvider(sharedClient, newSettingsRepository())
 
     @After
