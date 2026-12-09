@@ -67,7 +67,7 @@ class AutoApprovalPolicyTest {
 
     @Test
     fun `grantable excludes neverAutoApprove and unknown actions`() {
-        assertTrue(AutoApprovalPolicy.isGrantable("SEND_SMS"))
+        assertTrue(AutoApprovalPolicy.isGrantable("TOGGLE_BLUETOOTH"))
         assertFalse(AutoApprovalPolicy.isGrantable("PAY_UPI"))
         assertFalse(AutoApprovalPolicy.isGrantable("NOT_A_REAL_ACTION"))
     }

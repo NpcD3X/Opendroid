@@ -10,7 +10,7 @@ import org.junit.Test
 class ProviderSelectionPolicyTest {
     @Test
     fun `fallback provider cannot answer with high impact actions`() {
-        assertFalse(ProviderSelectionPolicy.acceptsOutput(isFallback = true, listOf("WEB_SEARCH", "SEND_SMS")))
+        assertFalse(ProviderSelectionPolicy.acceptsOutput(isFallback = true, listOf("WEB_SEARCH", "PAY_UPI")))
         assertFalse(ProviderSelectionPolicy.acceptsOutput(isFallback = true, listOf("DELETE_FILE")))
         assertFalse(ProviderSelectionPolicy.acceptsOutput(isFallback = true, listOf("NOT_A_REAL_ACTION")))
     }
@@ -23,16 +23,16 @@ class ProviderSelectionPolicyTest {
 
     @Test
     fun `active provider output is not limited by fallback risk`() {
-        assertTrue(ProviderSelectionPolicy.acceptsOutput(isFallback = false, listOf("SEND_SMS")))
+        assertTrue(ProviderSelectionPolicy.acceptsOutput(isFallback = false, listOf("PAY_UPI")))
     }
 
     @Test
-    fun `only explicit configured providers are candidates`() {
+    fun `with one provider there is never a fallback candidate`() {
         assertEquals(
-            listOf("OpenAI", "Ollama"),
+            emptyList<String>(),
             ProviderSelectionPolicy.explicitFallbacks(
-                activeProvider = "On-Device AI",
-                configuredFallbacks = listOf("OpenAI", "OpenAI", "unknown", "Ollama"),
+                activeProvider = "OpenRouter",
+                configuredFallbacks = listOf("OpenRouter", "OpenAI", "unknown", "Ollama"),
                 risk = ActionRisk.READ_ONLY
             )
         )
@@ -43,24 +43,20 @@ class ProviderSelectionPolicyTest {
         assertEquals(
             emptyList<String>(),
             ProviderSelectionPolicy.explicitFallbacks(
-                activeProvider = "On-Device AI",
-                configuredFallbacks = listOf("OpenAI"),
+                activeProvider = "OpenRouter",
+                configuredFallbacks = listOf("OpenRouter"),
                 risk = ActionRisk.IRREVERSIBLE
             )
         )
     }
 
     @Test
-    fun `only malformed output can escalate and local exhaustion is explicit`() {
+    fun `only malformed output can escalate`() {
         assertTrue(ProviderSelectionPolicy.shouldEscalateMalformed(LLMError.MalformedResponse, true))
         assertFalse(ProviderSelectionPolicy.shouldEscalateMalformed(LLMError.Network, true))
         assertEquals(
-            LLMError.SafeFallbackUnavailable,
-            ProviderSelectionPolicy.terminalError("On-Device AI", 1)
-        )
-        assertEquals(
             LLMError.MalformedResponse,
-            ProviderSelectionPolicy.terminalError("OpenAI", 1)
+            ProviderSelectionPolicy.terminalError("OpenRouter", 1)
         )
     }
 }

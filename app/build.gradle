@@ -279,10 +279,10 @@ dependencies {
 // gradle/verification-metadata.xml (no new checksums, verification stays on).
 // Android's test-device tooling asks for kotlin-stdlib 2.0.x, which has no recorded checksum.
 // Only that tooling configuration is changed; lint and the app keep their own versions.
-configurations.matching { it.name == 'unified-test-platform-core' }.configureEach {
+configurations.matching { it.name.startsWith('unified-test-platform') }.configureEach {
     resolutionStrategy.eachDependency { details ->
         if (details.requested.group == 'org.jetbrains.kotlin' &&
-                details.requested.name == 'kotlin-stdlib' &&
+                (details.requested.name == 'kotlin-stdlib' || details.requested.name == 'kotlin-stdlib-common') &&
                 (details.requested.version ?: '').matches(/2\.[01]\..*/)) {
             details.useVersion('2.4.0')
             details.because('use the already-verified stdlib')

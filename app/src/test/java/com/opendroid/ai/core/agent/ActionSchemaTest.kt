@@ -31,20 +31,20 @@ class ActionSchemaTest {
             "Weather: {{s1.result}}", "{{s1}}", "\${s1}", "\$\$s2","Forecast: \$s2"
         ).forEach { message ->
             val (result, enriched) = ActionSchema.validateParams(
-                "SEND_SMS", mapOf("contact" to "+15551234567", "message" to message)
+                "TYPE_TEXT", mapOf("searchText" to "Search", "content" to message)
             )
-            assertEquals(message, ActionSchema.ValidationResult.MissingParams(listOf("message")), result)
-            assertFalse(message, enriched.containsKey("message"))
+            assertEquals(message, ActionSchema.ValidationResult.MissingParams(listOf("content")), result)
+            assertFalse(message, enriched.containsKey("content"))
         }
     }
 
     @Test
-    fun `a placeholder contact, body or group is missing on every send action`() {
+    fun `a placeholder search text or content is missing on every typing action`() {
         val cases = listOf(
-            Triple("SEND_WHATSAPP", mapOf("contact" to "<contact>", "message" to "hi"), "contact"),
-            Triple("SEND_WHATSAPP_GROUP", mapOf("groupName" to "Family", "message" to "..."), "message"),
-            Triple("SEND_TELEGRAM", mapOf("contact" to "@bob", "message" to "{{s1}}"), "message"),
-            Triple("SEND_EMAIL", mapOf("to" to "a@b.c", "subject" to "Hi", "body" to "null"), "body")
+            Triple("TYPE_TEXT", mapOf("searchText" to "<field>", "content" to "hi"), "searchText"),
+            Triple("TYPE_TEXT", mapOf("searchText" to "Search", "content" to "..."), "content"),
+            Triple("TYPE_ID", mapOf("viewId" to "id/search", "content" to "{{s1}}"), "content"),
+            Triple("TYPE_ID", mapOf("viewId" to "null", "content" to "hello"), "viewId")
         )
         cases.forEach { (action, params, missing) ->
             val (result, _) = ActionSchema.validateParams(action, params)
@@ -56,10 +56,10 @@ class ActionSchemaTest {
     fun `real message text is still valid, dollar amounts and brackets inside included`() {
         listOf("Weather: Sunny", "I owe you \$5", "Running late [again]", "a < b").forEach { message ->
             val (result, enriched) = ActionSchema.validateParams(
-                "SEND_SMS", mapOf("contact" to "Mom", "message" to message)
+                "TYPE_TEXT", mapOf("searchText" to "Search", "content" to message)
             )
             assertTrue(message, result is ActionSchema.ValidationResult.Valid)
-            assertEquals(message, enriched["message"])
+            assertEquals(message, enriched["content"])
         }
     }
 
@@ -142,17 +142,17 @@ class ActionSchemaTest {
     fun `an invalid value for a param with a default is not treated as missing`() {
         // Folding it into "missing" let the dispatcher apply defaults to the original
         // params, so the bad value reached a handler that reads anything but "off" as flip.
-        val (result, _) = ActionSchema.validateParams("AUTO_REPLY_TOGGLE", mapOf("state" to "banana"))
+        val (result, _) = ActionSchema.validateParams("TOGGLE_WIFI", mapOf("state" to "banana"))
         assertTrue(result is ActionSchema.ValidationResult.InvalidParam)
     }
 
     @Test
     fun `enabled and disabled are synonyms for on and off`() {
-        val (disabled, offParams) = ActionSchema.validateParams("AUTO_REPLY_TOGGLE", mapOf("state" to "disabled"))
+        val (disabled, offParams) = ActionSchema.validateParams("TOGGLE_WIFI", mapOf("state" to "disabled"))
         assertTrue(disabled is ActionSchema.ValidationResult.Valid)
         assertEquals("off", offParams["state"])
 
-        val (enabled, onParams) = ActionSchema.validateParams("AUTO_REPLY_TOGGLE", mapOf("state" to "Enabled"))
+        val (enabled, onParams) = ActionSchema.validateParams("TOGGLE_WIFI", mapOf("state" to "Enabled"))
         assertTrue(enabled is ActionSchema.ValidationResult.Valid)
         assertEquals("on", onParams["state"])
     }

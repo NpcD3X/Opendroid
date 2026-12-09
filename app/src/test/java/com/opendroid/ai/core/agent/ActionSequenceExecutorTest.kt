@@ -80,19 +80,19 @@ class ActionSequenceExecutorTest {
         val completed = mapOf("s1" to "Sunny")
 
         val templated = executor.resolveParameters(
-            mapOf("contact" to "+15551234567", "message" to "Weather: {{s1.result}}"), completed
+            mapOf("searchText" to "Search", "content" to "Weather: {{s1.result}}"), completed
         )
         assertEquals(
-            ActionSchema.ValidationResult.MissingParams(listOf("message")),
-            ActionSchema.validateParams("SEND_SMS", templated).first
+            ActionSchema.ValidationResult.MissingParams(listOf("content")),
+            ActionSchema.validateParams("TYPE_TEXT", templated).first
         )
 
         val referenced = executor.resolveParameters(
-            mapOf("contact" to "+15551234567", "message" to "Weather: \$\$s1"), completed
+            mapOf("searchText" to "Search", "content" to "Weather: \$\$s1"), completed
         )
-        val (validation, params) = ActionSchema.validateParams("SEND_SMS", referenced)
+        val (validation, params) = ActionSchema.validateParams("TYPE_TEXT", referenced)
         assertEquals(ActionSchema.ValidationResult.Valid, validation)
-        assertEquals("Weather: Sunny", params["message"])
+        assertEquals("Weather: Sunny", params["content"])
     }
 
     @Test

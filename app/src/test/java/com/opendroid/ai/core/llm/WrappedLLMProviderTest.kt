@@ -19,23 +19,23 @@ class WrappedLLMProviderTest {
     @Test
     fun `complete snapshots provider model and retries only retryable failures`() = runBlocking {
         var config = LLMConfig(
-            activeProvider = "OpenAI",
+            activeProvider = "OpenRouter",
             activeModel = "gpt-4o",
-            selectedModels = mapOf("OpenAI" to "gpt-4-turbo"),
-            apiKeys = mapOf("OpenAI" to "test-key")
+            selectedModels = mapOf("OpenRouter" to "gpt-4-turbo"),
+            apiKeys = mapOf("OpenRouter" to "test-key")
         )
         val seenModels = mutableListOf<String?>()
         var attempts = 0
         var clock = 0L
         val delays = mutableListOf<Long>()
-        val delegate = FakeProvider("OpenAI", completion = { request ->
+        val delegate = FakeProvider("OpenRouter", completion = { request ->
             attempts++
             seenModels += request.model
             if (attempts == 1) {
-                config = config.copy(selectedModels = mapOf("OpenAI" to "o3-mini"))
+                config = config.copy(selectedModels = mapOf("OpenRouter" to "o3-mini"))
                 throw LLMException(
                     error = LLMError.ServerError,
-                    provider = "OpenAI",
+                    provider = "OpenRouter",
                     model = request.model.orEmpty(),
                     status = 503,
                     retryable = true
@@ -56,18 +56,18 @@ class WrappedLLMProviderTest {
         wrapper.complete(request())
 
         assertEquals(2, attempts)
-        assertEquals(listOf("gpt-4-turbo", "gpt-4-turbo"), seenModels)
+        assertEquals(listOf(OpenRouterPolicy.MODEL, OpenRouterPolicy.MODEL), seenModels)
         assertEquals(listOf(750L), delays)
     }
 
     @Test
     fun `none policy performs exactly one attempt`() = runBlocking {
         var attempts = 0
-        val delegate = FakeProvider("OpenAI", completion = {
+        val delegate = FakeProvider("OpenRouter", completion = {
             attempts++
             throw LLMException(
                 error = LLMError.RateLimited,
-                provider = "OpenAI",
+                provider = "OpenRouter",
                 model = "gpt-4o",
                 status = 429,
                 retryable = true
@@ -83,7 +83,7 @@ class WrappedLLMProviderTest {
     @Test
     fun `cancellation is never classified or retried`() = runBlocking {
         var attempts = 0
-        val delegate = FakeProvider("OpenAI", completion = {
+        val delegate = FakeProvider("OpenRouter", completion = {
             attempts++
             throw CancellationException("stop")
         })
@@ -99,14 +99,14 @@ class WrappedLLMProviderTest {
     fun `stream retries before emission but never after a partial response`() = runBlocking {
         var preEmissionAttempts = 0
         val preEmission = FakeProvider(
-            name = "OpenAI",
+            name = "OpenRouter",
             stream = {
                 preEmissionAttempts++
                 flow {
                     if (preEmissionAttempts == 1) {
                         throw LLMException(
                             error = LLMError.Network,
-                            provider = "OpenAI",
+                            provider = "OpenRouter",
                             model = "gpt-4o",
                             retryable = true
                         )
@@ -119,14 +119,14 @@ class WrappedLLMProviderTest {
 
         var partialAttempts = 0
         val partial = FakeProvider(
-            name = "OpenAI",
+            name = "OpenRouter",
             stream = {
                 partialAttempts++
                 flow {
                     emit("partial")
                     throw LLMException(
                         error = LLMError.Network,
-                        provider = "OpenAI",
+                        provider = "OpenRouter",
                         model = "gpt-4o",
                         retryable = true
                     )
@@ -147,7 +147,7 @@ class WrappedLLMProviderTest {
     fun `collector failure reaches the caller unchanged instead of as a provider error`() = runBlocking {
         var attempts = 0
         val delegate = FakeProvider(
-            name = "OpenAI",
+            name = "OpenRouter",
             stream = {
                 attempts++
                 flow { emit("chunk") }
@@ -168,12 +168,12 @@ class WrappedLLMProviderTest {
         var attempts = 0
         var jitterCalls = 0
         val delays = mutableListOf<Long>()
-        val delegate = FakeProvider("OpenAI", completion = { request ->
+        val delegate = FakeProvider("OpenRouter", completion = { request ->
             attempts++
             if (attempts == 1) {
                 throw LLMException(
                     error = LLMError.ServerError,
-                    provider = "OpenAI",
+                    provider = "OpenRouter",
                     model = request.model.orEmpty(),
                     status = 503,
                     retryable = true
@@ -185,9 +185,9 @@ class WrappedLLMProviderTest {
             delegate = delegate,
             configProvider = {
                 LLMConfig(
-                    activeProvider = "OpenAI",
+                    activeProvider = "OpenRouter",
                     activeModel = "gpt-4o",
-                    apiKeys = mapOf("OpenAI" to "test-key")
+                    apiKeys = mapOf("OpenRouter" to "test-key")
                 )
             },
             retryRuntime = RetryRuntime(
@@ -209,11 +209,11 @@ class WrappedLLMProviderTest {
         listOf(1L, 250L).forEach { jitter ->
             var attempts = 0
             val delays = mutableListOf<Long>()
-            val delegate = FakeProvider("OpenAI", completion = { request ->
+            val delegate = FakeProvider("OpenRouter", completion = { request ->
                 attempts++
                 throw LLMException(
                     error = LLMError.RateLimited,
-                    provider = "OpenAI",
+                    provider = "OpenRouter",
                     model = request.model.orEmpty(),
                     status = 429,
                     retryable = true,
@@ -224,9 +224,9 @@ class WrappedLLMProviderTest {
                 delegate = delegate,
                 configProvider = {
                     LLMConfig(
-                        activeProvider = "OpenAI",
+                        activeProvider = "OpenRouter",
                         activeModel = "gpt-4o",
-                        apiKeys = mapOf("OpenAI" to "test-key")
+                        apiKeys = mapOf("OpenRouter" to "test-key")
                     )
                 },
                 retryRuntime = RetryRuntime(
@@ -248,7 +248,7 @@ class WrappedLLMProviderTest {
     fun `empty stream is retried as a transient malformed response`() = runBlocking {
         var attempts = 0
         val delegate = FakeProvider(
-            name = "OpenAI",
+            name = "OpenRouter",
             stream = {
                 attempts++
                 flow {
@@ -267,7 +267,7 @@ class WrappedLLMProviderTest {
     fun `persistently empty stream still fails as malformed after retries`() = runBlocking {
         var attempts = 0
         val delegate = FakeProvider(
-            name = "OpenAI",
+            name = "OpenRouter",
             stream = {
                 attempts++
                 flow { }
@@ -284,34 +284,9 @@ class WrappedLLMProviderTest {
     }
 
     @Test
-    fun `custom provider cannot inherit an implicit OpenAI endpoint`() = runBlocking {
-        var called = false
-        val delegate = FakeProvider("Custom OpenAI Compatible", completion = {
-            called = true
-            response(it)
-        })
-        val wrapper = WrappedLLMProvider(
-            delegate = delegate,
-            configProvider = {
-                LLMConfig(
-                    activeProvider = "Custom OpenAI Compatible",
-                    apiKeys = mapOf("Custom OpenAI Compatible" to "test-key"),
-                    customEndpoints = emptyMap()
-                )
-            }
-        )
-
-        val failure = runCatching { wrapper.complete(request()) }.exceptionOrNull()
-
-        assertTrue(failure is LLMException)
-        assertEquals(LLMError.RequestInvalid, (failure as LLMException).error)
-        assertFalse(called)
-    }
-
-    @Test
-    fun `non-active provider complete uses that provider selected model`() = runBlocking {
+    fun `the model is always the policy model, whatever is saved or requested`() = runBlocking {
         val seen = mutableListOf<String?>()
-        val delegate = FakeProvider("Google Gemini", completion = { req ->
+        val delegate = FakeProvider("OpenRouter", completion = { req ->
             seen += req.model
             response(req)
         })
@@ -319,20 +294,17 @@ class WrappedLLMProviderTest {
             delegate = delegate,
             configProvider = {
                 LLMConfig(
-                    activeProvider = "OpenAI",
-                    activeModel = "gpt-4o",
-                    selectedModels = mapOf(
-                        "OpenAI" to "gpt-4o",
-                        "Google Gemini" to "gemini-1.5-pro"
-                    ),
-                    apiKeys = mapOf("Google Gemini" to "gemini-key")
+                    activeProvider = "OpenRouter",
+                    activeModel = "some/other-model",
+                    selectedModels = mapOf("OpenRouter" to "yet/another-model"),
+                    apiKeys = mapOf("OpenRouter" to "test-key")
                 )
             }
         )
 
-        wrapper.complete(request())
+        wrapper.complete(request().copy(model = "requested/model"))
 
-        assertEquals(listOf("gemini-1.5-pro"), seen)
+        assertEquals(listOf(OpenRouterPolicy.MODEL), seen)
     }
 
     private fun wrapper(delegate: LLMProvider) = WrappedLLMProvider(
@@ -361,7 +333,7 @@ class WrappedLLMProviderTest {
         content = "pong",
         tokensUsed = 1,
         model = request.model.orEmpty(),
-        provider = "OpenAI",
+        provider = "OpenRouter",
         latencyMs = 1
     )
 
