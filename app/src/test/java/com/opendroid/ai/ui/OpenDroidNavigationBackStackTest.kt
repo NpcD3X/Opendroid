@@ -131,6 +131,7 @@ class OpenDroidNavigationBackStackTest {
         }
 
         assertEquals(
+            OpenDroidRoutes.PERMISSIONS,
             restored.currentDestination?.route
         )
         assertTrue(restored.popBackStack())
