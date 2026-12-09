@@ -109,3 +109,4 @@ class ActionSchemaTest {
         val simple = ActionSchema.getSimpleActions()
         assertTrue(simple.contains("WAIT")) // isSimple = true
     }
+}
