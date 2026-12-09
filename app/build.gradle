@@ -242,6 +242,10 @@ dependencies {
     // JSON parsing of provider replies (was pulled in by the removed Retrofit converter).
     implementation 'com.google.code.gson:gson:2.11.0'
 
+    // WorkManager and other AndroidX libraries need ListenableFuture at run time. It used to
+    // arrive through ML Kit / LiteRT, which are removed. Guava 33.6.0 is already verified.
+    implementation 'com.google.guava:guava:33.6.0-jre'
+
     // Serialization
     implementation 'org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1'
 
@@ -307,6 +311,12 @@ configurations.configureEach {
                 details.because('older requests resolve to the already-verified 1.9.0')
             }
         }
+    }
+}
+
+// The code generators (ksp) only need the empty stub that guava normally brings with it.
+configurations.matching { it.name.startsWith('ksp') }.configureEach {
+    resolutionStrategy.eachDependency { details ->
         if (details.requested.group == 'com.google.guava' &&
                 details.requested.name == 'listenablefuture') {
             details.useVersion('9999.0-empty-to-avoid-conflict-with-guava')
