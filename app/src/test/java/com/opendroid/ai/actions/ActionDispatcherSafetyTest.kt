@@ -45,7 +45,7 @@ class ActionDispatcherSafetyTest {
 
         assertTrue(prompt is ActionResult.NeedsInput)
         prompt as ActionResult.NeedsInput
-        assertEquals(listOf("on", "off"), prompt.options)
+        assertEquals(listOf("on", "off", "toggle"), prompt.options)
         assertEquals("state", prompt.metadata["param"])
         assertTrue(prompt.question, "banana" in prompt.question)
     }
