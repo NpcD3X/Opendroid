@@ -272,3 +272,22 @@ dependencies {
     debugImplementation 'androidx.compose.ui:ui-tooling'
     debugImplementation 'androidx.compose.ui:ui-test-manifest'
 }
+
+// Removing Retrofit, Coil, Lottie and ML Kit also removed the libraries that used to win the
+// version conflict for these two artifacts, so Gradle started resolving older jars whose
+// checksums were never recorded. Resolve them to the versions that are already verified in
+// gradle/verification-metadata.xml (no new checksums, verification stays on).
+configurations.configureEach {
+    resolutionStrategy.eachDependency { details ->
+        if (details.requested.group == 'com.google.errorprone' &&
+                details.requested.name == 'error_prone_annotations') {
+            details.useVersion('2.47.0')
+            details.because('use the already-verified jar')
+        }
+        if (details.requested.group == 'com.google.guava' &&
+                details.requested.name == 'listenablefuture') {
+            details.useVersion('9999.0-empty-to-avoid-conflict-with-guava')
+            details.because('empty stub used when guava is present; already verified')
+        }
+    }
+}
