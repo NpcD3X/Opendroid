@@ -1,19 +1,14 @@
 package com.opendroid.ai.accessibility
 
 import android.accessibilityservice.AccessibilityService
-import android.accessibilityservice.GestureDescription
-import android.graphics.Path
 import android.os.Bundle
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import com.opendroid.ai.core.guard.AppPolicy
+import com.opendroid.ai.core.guard.ScreenGate
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import android.os.Build
-import android.graphics.Bitmap
-import android.util.Base64
-import java.io.ByteArrayOutputStream
-import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
 
 @AndroidEntryPoint
 class OpenDroidAccessibilityService : AccessibilityService() {
@@ -22,6 +17,49 @@ class OpenDroidAccessibilityService : AccessibilityService() {
     lateinit var nodeTraversal: AccessibilityNodeTraversal
 
     private val imeSubmitLabels = listOf("search", "go", "send", "done", "submit", "ok", "enter")
+
+    /** Why the last read was refused, shown to the user. Never contains screen content. */
+    @Volatile
+    var lastPauseReason: String? = null
+        private set
+
+    /** The gate decision right now. Looks only at package names and window flags. */
+    fun currentGate(): ScreenGate.Decision {
+        val snapshots = try {
+            windows.map { w ->
+                // Only an ordinary app window is asked for its package name. The keyboard,
+                // system and overlay windows are described by type alone and never opened.
+                var pkg: String? = null
+                if (w.type == ScreenGate.TYPE_APPLICATION) {
+                    val root = w.root
+                    pkg = root?.packageName?.toString()
+                    root?.recycle()
+                }
+                ScreenGate.WindowSnapshot(w.type, pkg, w.isActive, w.isFocused)
+            }
+        } catch (e: Exception) {
+            emptyList()
+        }
+        val decision = ScreenGate.evaluate(snapshots)
+        lastPauseReason = (decision as? ScreenGate.Decision.Paused)?.reason
+        return decision
+    }
+
+    /**
+     * The only way any code in this service reaches a screen. Returns the root of the front
+     * window if and only if the gate allows it and the root itself belongs to an allowed
+     * package; otherwise null, so nothing is read.
+     */
+    private fun guardedRoot(): AccessibilityNodeInfo? {
+        if (currentGate() !is ScreenGate.Decision.Allowed) return null
+        val root = rootInActiveWindow ?: return null
+        if (!AppPolicy.isAllowed(root.packageName)) {
+            lastPauseReason = "The app in front is not on the allowed list, so I stopped and did not look at it."
+            root.recycle()
+            return null
+        }
+        return root
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -44,12 +82,12 @@ class OpenDroidAccessibilityService : AccessibilityService() {
     // --- Node Automation Methods ---
 
     fun findAndClick(text: String): Boolean {
-        val rootNode = rootInActiveWindow ?: return false
+        val rootNode = guardedRoot() ?: return false
         return nodeTraversal.findAndClick(rootNode, text)
     }
 
     fun findAndClickById(viewId: String): Boolean {
-        val rootNode = rootInActiveWindow ?: return false
+        val rootNode = guardedRoot() ?: return false
         val nodes = rootNode.findAccessibilityNodeInfosByViewId(viewId)
         for (node in nodes) {
             if (node.isClickable) {
@@ -76,12 +114,12 @@ class OpenDroidAccessibilityService : AccessibilityService() {
         findAndTypeOutcome(searchText, content).typed
 
     fun findAndTypeOutcome(searchText: String, content: String): TypeOutcome {
-        val rootNode = rootInActiveWindow ?: return TypeOutcome.NOT_FOUND
+        val rootNode = guardedRoot() ?: return TypeOutcome.NOT_FOUND
         return nodeTraversal.findAndType(rootNode, searchText, content)
     }
 
     fun findAndTypeById(viewId: String, content: String): Boolean {
-        val rootNode = rootInActiveWindow ?: return false
+        val rootNode = guardedRoot() ?: return false
         val nodes = rootNode.findAccessibilityNodeInfosByViewId(viewId)
         for (node in nodes) {
             if (node.isEditable) {
@@ -106,7 +144,7 @@ class OpenDroidAccessibilityService : AccessibilityService() {
      * a submit action ("search", "go", "send", "done", "submit", "ok", "enter").
      */
     fun performImeEnter(): Boolean {
-        val focusedNode = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        val focusedNode = guardedRoot()?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         val success = if (focusedNode != null) {
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -124,14 +162,14 @@ class OpenDroidAccessibilityService : AccessibilityService() {
     }
 
     private fun performSubmitFallback(): Boolean {
-        val rootNode = rootInActiveWindow ?: return false
+        val rootNode = guardedRoot() ?: return false
         val result = nodeTraversal.findAndClickSubmitControl(rootNode, imeSubmitLabels)
         rootNode.recycle()
         return result
     }
 
     fun performScroll(forward: Boolean): Boolean {
-        val rootNode = rootInActiveWindow ?: return false
+        val rootNode = guardedRoot() ?: return false
         val action = if (forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
         val success = performScrollOnNode(rootNode, action)
         rootNode.recycle()
@@ -153,80 +191,22 @@ class OpenDroidAccessibilityService : AccessibilityService() {
         return false
     }
 
-    // --- Gesture Automation Methods (Coordinate Taps) ---
-
-    fun clickCoordinates(x: Float, y: Float): Boolean {
-        val path = Path().apply {
-            moveTo(x, y)
-        }
-        val stroke = GestureDescription.StrokeDescription(path, 0, 100)
-        val gesture = GestureDescription.Builder().apply {
-            addStroke(stroke)
-        }.build()
-
-        return dispatchGesture(gesture, null, null)
-    }
-
     // --- Screen Text Extraction ---
 
     fun getScreenText(): String {
-        val rootNode = rootInActiveWindow ?: return ""
+        val rootNode = guardedRoot() ?: return ""
         val text = nodeTraversal.screenText(rootNode)
         rootNode.recycle()
         return text
     }
 
-    suspend fun takeScreenshotAndEncode(): String? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            return null
-        }
-        return suspendCoroutine { continuation ->
-            try {
-                takeScreenshot(
-                    android.view.Display.DEFAULT_DISPLAY,
-                    mainExecutor,
-                    object : TakeScreenshotCallback {
-                        override fun onSuccess(screenshotResult: ScreenshotResult) {
-                            try {
-                                val hardwareBuffer = screenshotResult.hardwareBuffer
-                                val colorSpace = screenshotResult.colorSpace
-                                val bitmap = Bitmap.wrapHardwareBuffer(hardwareBuffer, colorSpace)
-                                if (bitmap == null) {
-                                    continuation.resume(null)
-                                    return
-                                }
-                                val softwareBitmap = bitmap.copy(Bitmap.Config.ARGB_8888, false)
-                                bitmap.recycle()
-                                hardwareBuffer.close()
-
-                                if (softwareBitmap == null) {
-                                    continuation.resume(null)
-                                    return
-                                }
-
-                                val outputStream = ByteArrayOutputStream()
-                                softwareBitmap.compress(Bitmap.CompressFormat.JPEG, 70, outputStream)
-                                val byteArray = outputStream.toByteArray()
-                                val base64String = Base64.encodeToString(byteArray, Base64.NO_WRAP)
-                                softwareBitmap.recycle()
-                                continuation.resume(base64String)
-                            } catch (e: Exception) {
-                                e.printStackTrace()
-                                continuation.resume(null)
-                            }
-                        }
-
-                        override fun onFailure(errorCode: Int) {
-                            continuation.resume(null)
-                        }
-                    }
-                )
-            } catch (e: Exception) {
-                e.printStackTrace()
-                continuation.resume(null)
-            }
-        }
-    }
+    /**
+     * Screenshots are switched off completely in this version: the full-display capture API
+     * would include whatever is on screen, so it is not called anywhere. A later change may
+     * add a window-only capture (Android 14+) behind a switch that is off by default.
+     */
+    @Suppress("FunctionOnlyReturningConstant")
+    suspend fun takeScreenshotAndEncode(): String? = null
 
     companion object {
         @Volatile

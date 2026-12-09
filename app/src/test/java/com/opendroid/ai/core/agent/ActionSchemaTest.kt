@@ -42,9 +42,7 @@ class ActionSchemaTest {
     fun `a placeholder search text or content is missing on every typing action`() {
         val cases = listOf(
             Triple("TYPE_TEXT", mapOf("searchText" to "<field>", "content" to "hi"), "searchText"),
-            Triple("TYPE_TEXT", mapOf("searchText" to "Search", "content" to "..."), "content"),
-            Triple("TYPE_ID", mapOf("viewId" to "id/search", "content" to "{{s1}}"), "content"),
-            Triple("TYPE_ID", mapOf("viewId" to "null", "content" to "hello"), "viewId")
+            Triple("TYPE_TEXT", mapOf("searchText" to "Search", "content" to "..."), "content")
         )
         cases.forEach { (action, params, missing) ->
             val (result, _) = ActionSchema.validateParams(action, params)
@@ -64,97 +62,10 @@ class ActionSchemaTest {
     }
 
     @Test
-    fun `a JSON steps array for a macro is a value, not a bracket placeholder`() {
-        listOf(
-            """[{"action":"OPEN_APP","params":{"appName":"Spotify"}}]""",
-            """[{"action":"SEND_SMS","params":{"contact":"Mom","message":"${'$'}${'$'}s1"}}]"""
-        ).forEach { steps ->
-            val (result, enriched) = ActionSchema.validateParams(
-                "CREATE_MACRO", mapOf("name" to "Morning", "steps" to steps)
-            )
-            assertEquals(steps, ActionSchema.ValidationResult.Valid, result)
-            assertEquals(steps, enriched["steps"])
-        }
-    }
-
-    @Test
     fun `missing required param is reported`() {
         val (result, _) = ActionSchema.validateParams("OPEN_APP", emptyMap())
         assertTrue(result is ActionSchema.ValidationResult.MissingParams)
         assertTrue((result as ActionSchema.ValidationResult.MissingParams).params.contains("appName"))
-    }
-
-    @Test
-    fun `missing optional param with default is auto-applied and stays valid`() {
-        val (result, enriched) = ActionSchema.validateParams("TOGGLE_FLASHLIGHT", emptyMap())
-        assertTrue(result is ActionSchema.ValidationResult.Valid)
-        assertEquals("toggle", enriched["state"])
-    }
-
-    @Test
-    fun `check balance app is optional and restricted to supported payment apps`() {
-        val app = ActionSchema.getAction("CHECK_BALANCE")!!.params.single()
-
-        assertEquals("app", app.name)
-        assertEquals(ParamType.ENUM, app.type)
-        assertFalse(app.required)
-        assertEquals(listOf("gpay", "phonepe", "paytm"), app.enumValues)
-        assertEquals("gpay", app.defaultValue)
-
-        val (defaultResult, defaultParams) = ActionSchema.validateParams("CHECK_BALANCE", emptyMap())
-        assertTrue(defaultResult is ActionSchema.ValidationResult.Valid)
-        assertEquals("gpay", defaultParams["app"])
-
-        listOf("gpay", "phonepe", "paytm").forEach { value ->
-            val (result, enriched) = ActionSchema.validateParams(
-                "CHECK_BALANCE",
-                mapOf("app" to value)
-            )
-            assertTrue(result is ActionSchema.ValidationResult.Valid)
-            assertEquals(value, enriched["app"])
-        }
-
-        val (invalidResult, _) = ActionSchema.validateParams(
-            "CHECK_BALANCE",
-            mapOf("app" to "paypal")
-        )
-        assertTrue(invalidResult is ActionSchema.ValidationResult.InvalidParam)
-    }
-
-    @Test
-    fun `enum synonym is corrected to a canonical value`() {
-        // "enable" is a synonym for "on" in the on/off/toggle enum
-        val (result, enriched) = ActionSchema.validateParams("TOGGLE_WIFI", mapOf("state" to "enable"))
-        assertTrue(result is ActionSchema.ValidationResult.Valid)
-        assertEquals("on", enriched["state"])
-    }
-
-    @Test
-    fun `unrecognized enum value with no synonym is reported as invalid, with its options`() {
-        val (result, _) = ActionSchema.validateParams("SET_RINGER_MODE", mapOf("mode" to "banana"))
-        val invalid = result as ActionSchema.ValidationResult.InvalidParam
-        assertEquals("mode", invalid.param)
-        assertEquals("banana", invalid.value)
-        assertEquals(ActionSchema.getAction("SET_RINGER_MODE")!!.params.first { it.name == "mode" }.enumValues, invalid.options)
-    }
-
-    @Test
-    fun `an invalid value for a param with a default is not treated as missing`() {
-        // Folding it into "missing" let the dispatcher apply defaults to the original
-        // params, so the bad value reached a handler that reads anything but "off" as flip.
-        val (result, _) = ActionSchema.validateParams("TOGGLE_WIFI", mapOf("state" to "banana"))
-        assertTrue(result is ActionSchema.ValidationResult.InvalidParam)
-    }
-
-    @Test
-    fun `enabled and disabled are synonyms for on and off`() {
-        val (disabled, offParams) = ActionSchema.validateParams("TOGGLE_WIFI", mapOf("state" to "disabled"))
-        assertTrue(disabled is ActionSchema.ValidationResult.Valid)
-        assertEquals("off", offParams["state"])
-
-        val (enabled, onParams) = ActionSchema.validateParams("TOGGLE_WIFI", mapOf("state" to "Enabled"))
-        assertTrue(enabled is ActionSchema.ValidationResult.Valid)
-        assertEquals("on", onParams["state"])
     }
 
     @Test
@@ -164,12 +75,6 @@ class ActionSchemaTest {
     }
 
     // ── applyDefaults ───────────────────────────────────────────────────
-
-    @Test
-    fun `applyDefaults fills in missing defaulted params`() {
-        val enriched = ActionSchema.applyDefaults("TOGGLE_FLASHLIGHT", emptyMap())
-        assertEquals("toggle", enriched["state"])
-    }
 
     @Test
     fun `applyDefaults leaves provided params untouched`() {
@@ -202,103 +107,5 @@ class ActionSchemaTest {
     @Test
     fun `getSimpleActions separates simple from compound actions`() {
         val simple = ActionSchema.getSimpleActions()
-        assertTrue(simple.contains("TOGGLE_FLASHLIGHT")) // isSimple = true
-        assertFalse(simple.contains("SEND_EMAIL"))       // isSimple = false
+        assertTrue(simple.contains("WAIT")) // isSimple = true
     }
-
-    @Test
-    fun `read and remember screen action has defaults applied`() {
-        assertNotNull(ActionSchema.getAction("READ_AND_REMEMBER_SCREEN"))
-        val (result, params) = ActionSchema.validateParams("READ_AND_REMEMBER_SCREEN", emptyMap())
-        assertTrue(result is ActionSchema.ValidationResult.Valid)
-        assertEquals("important information", params["topic"])
-        assertEquals("note", params["save_as"])
-    }
-
-    @Test
-    fun `recall memory requires query parameter`() {
-        assertNotNull(ActionSchema.getAction("RECALL_MEMORY"))
-        val (invalid, _) = ActionSchema.validateParams("RECALL_MEMORY", emptyMap())
-        assertTrue(invalid is ActionSchema.ValidationResult.MissingParams)
-
-        val (valid, params) = ActionSchema.validateParams("RECALL_MEMORY", mapOf("query" to "marketing meeting"))
-        assertTrue(valid is ActionSchema.ValidationResult.Valid)
-        assertEquals("marketing meeting", params["query"])
-    }
-
-    @Test
-    fun `query knowledge graph applies defaults`() {
-        assertNotNull(ActionSchema.getAction("QUERY_KNOWLEDGE_GRAPH"))
-        val (result, params) = ActionSchema.validateParams("QUERY_KNOWLEDGE_GRAPH", emptyMap())
-        assertTrue(result is ActionSchema.ValidationResult.Valid)
-        assertEquals("", params["query"])
-        assertEquals("ALL", params["category"])
-        assertEquals("ALL", params["tier"])
-    }
-
-    @Test
-    fun `update preference validates required key and value`() {
-        assertNotNull(ActionSchema.getAction("UPDATE_PREFERENCE"))
-        val (invalid, _) = ActionSchema.validateParams("UPDATE_PREFERENCE", mapOf("key" to "music_app"))
-        assertTrue(invalid is ActionSchema.ValidationResult.MissingParams)
-
-        val (valid, params) = ActionSchema.validateParams(
-            "UPDATE_PREFERENCE",
-            mapOf("key" to "music_app", "value" to "Spotify")
-        )
-        assertTrue(valid is ActionSchema.ValidationResult.Valid)
-        assertEquals("USER_PREFERENCE", params["category"])
-    }
-
-    @Test
-    fun `save sensitive info validates required key and secret`() {
-        assertNotNull(ActionSchema.getAction("SAVE_SENSITIVE_INFO"))
-        val (invalid, _) = ActionSchema.validateParams("SAVE_SENSITIVE_INFO", emptyMap())
-        assertTrue(invalid is ActionSchema.ValidationResult.MissingParams)
-
-        val (valid, params) = ActionSchema.validateParams(
-            "SAVE_SENSITIVE_INFO",
-            mapOf("key" to "wifi_password", "secret" to "secret123")
-        )
-        assertTrue(valid is ActionSchema.ValidationResult.Valid)
-        assertEquals("wifi_password", params["key"])
-        assertEquals("secret123", params["secret"])
-    }
-
-    @Test
-    fun `blank required path params are reported as missing`() {
-        val cases = mapOf(
-            "LIST_FILES" to mapOf("path" to ""),
-            "READ_FILE" to mapOf("filePath" to ""),
-            "WRITE_FILE" to mapOf("filePath" to "  ", "content" to "x"),
-            "DELETE_FILE" to mapOf("filePath" to ""),
-            "CREATE_DIRECTORY" to mapOf("path" to " "),
-            "COPY_FILE" to mapOf("sourcePath" to "a", "destPath" to ""),
-            "MOVE_FILE" to mapOf("sourcePath" to "", "destPath" to "b"),
-            "ZIP_FILES" to mapOf("sourcePath" to "a", "zipFilePath" to ""),
-            "UNZIP_FILE" to mapOf("zipFilePath" to "a.zip", "destDirPath" to ""),
-        )
-
-        for ((action, params) in cases) {
-            val (result, _) = ActionSchema.validateParams(action, params)
-            assertTrue(action, result is ActionSchema.ValidationResult.MissingParams)
-        }
-    }
-
-    @Test
-    fun `a blank path is reported by name and a filled one stays valid`() {
-        val (blank, _) = ActionSchema.validateParams("COPY_FILE", mapOf("sourcePath" to "a.txt", "destPath" to " "))
-        val (filled, _) = ActionSchema.validateParams("WRITE_FILE", mapOf("filePath" to "a.txt", "content" to "x"))
-
-        assertEquals(ActionSchema.ValidationResult.MissingParams(listOf("destPath")), blank)
-        assertTrue(filled is ActionSchema.ValidationResult.Valid)
-    }
-
-    @Test
-    fun `the path rule names only blank path params`() {
-        // A blank required non-path param is caught by the placeholder rule, not the path rule.
-        val (result, _) = ActionSchema.validateParams("WRITE_FILE", mapOf("filePath" to "a.txt", "content" to ""))
-
-        assertEquals(ActionSchema.ValidationResult.MissingParams(listOf("content")), result)
-    }
-}

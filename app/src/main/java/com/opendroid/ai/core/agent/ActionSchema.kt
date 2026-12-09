@@ -43,7 +43,7 @@ enum class ActionCategory {
 
 object ActionSchema {
 
-    val ALL_ACTIONS = listOf(
+    private val FULL_DEFINITIONS = listOf(
 
         // ── SYSTEM ──────────────────────────────────────
 
@@ -1156,10 +1156,15 @@ object ActionSchema {
             category = ActionCategory.AGENT
         ),
 
-
-
-
     )
+
+    /**
+     * The only actions the agent knows about: the core set. Every list, prompt and lookup
+     * below reads this, so the model is never even told that anything else exists. The
+     * dispatcher refuses everything outside the core set on its own as well.
+     */
+    val ALL_ACTIONS: List<ActionDefinition> =
+        FULL_DEFINITIONS.filter { it.name in com.opendroid.ai.core.guard.CoreActions.SCHEMA_NAMES }
 
     // ── Utility functions ───────────────────────────────
 

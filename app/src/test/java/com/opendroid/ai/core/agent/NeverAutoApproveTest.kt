@@ -2,40 +2,32 @@ package com.opendroid.ai.core.agent
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * neverAutoApprove flag: actions that move money or have irreversible
- * consequences must always hit the approval modal in Auto mode.
+ * neverAutoApprove flag. After the action cut (plan PR 5) no core action moves money or does
+ * irreversible damage, so none is flagged. If one is ever added to the core set that does,
+ * it must be flagged and this test updated by a person.
  */
 class NeverAutoApproveTest {
 
     @Test
-    fun `exactly the spec's eleven actions are flagged`() {
-        val flagged = ActionSchema.ALL_ACTIONS.filter { it.neverAutoApprove }.map { it.name }.toSet()
-        assertEquals(
-            setOf(
-                // Money
-                "PAY_UPI", "ORDER_FOOD", "ORDER_GROCERY", "BOOK_UBER", "BOOK_OLA",
-                // Irreversible / destructive
-                "INSTALL_APP", "RESTART_DEVICE", "DELETE_FILE", "DELETE_MACRO", "CLEAR_BROWSER_DATA", "LOCK_DOOR"
-            ),
-            flagged
-        )
+    fun `no core action is flagged because none moves money or destroys data`() {
+        val flagged = ActionSchema.ALL_ACTIONS.filter { it.neverAutoApprove }.map { it.name }
+        assertEquals(emptyList<String>(), flagged)
     }
 
     @Test
-    fun `reversible settings toggles stay grantable`() {
-        assertFalse(ActionSchema.isNeverAutoApprove("TOGGLE_WIFI"))
-        assertFalse(ActionSchema.isNeverAutoApprove("TOGGLE_BLUETOOTH"))
-        assertFalse(ActionSchema.isNeverAutoApprove("SET_VOLUME"))
+    fun `removed money and destructive actions are not in the schema at all`() {
+        listOf(
+            "PAY_UPI", "ORDER_FOOD", "ORDER_GROCERY", "BOOK_UBER", "BOOK_OLA", "INSTALL_APP",
+            "RESTART_DEVICE", "DELETE_FILE", "DELETE_MACRO", "CLEAR_BROWSER_DATA", "LOCK_DOOR"
+        ).forEach { assertFalse(it, ActionSchema.isValid(it)) }
     }
 
     @Test
-    fun `lookup helper matches the flag and tolerates unknown actions`() {
-        assertTrue(ActionSchema.isNeverAutoApprove("PAY_UPI"))
-        assertFalse(ActionSchema.isNeverAutoApprove("WEB_SEARCH"))
+    fun `lookup helper tolerates unknown actions`() {
+        assertFalse(ActionSchema.isNeverAutoApprove("SCROLL"))
         assertFalse(ActionSchema.isNeverAutoApprove("NOT_A_REAL_ACTION"))
     }
 }

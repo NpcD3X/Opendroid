@@ -31,8 +31,8 @@ class PlanModificationTest {
     )
 
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
-    private val done = step("s1", "TOGGLE_DND", status = StepStatus.COMPLETED)
-    private val pendingStep = step("s2", "SET_BRIGHTNESS", params = mapOf("level" to "50"))
+    private val done = step("s1", "ASK_USER", status = StepStatus.COMPLETED)
+    private val pendingStep = step("s2", "WAIT", params = mapOf("level" to "50"))
     private val current = listOf(done, pendingStep)
 
     private fun planOf(steps: List<PlanStep>) = Plan(
@@ -74,7 +74,7 @@ class PlanModificationTest {
 
     @Test
     fun `new steps are appended after surviving pending steps`() {
-        val added = step("s3", "GET_WEATHER")
+        val added = step("s3", "GET_SCREEN_TEXT")
 
         val merged = PlanModification.merge(current, listOf(added)).steps
 
@@ -83,11 +83,11 @@ class PlanModificationTest {
 
     @Test
     fun `settled steps cannot be overwritten`() {
-        val rerun = step("s1", "TOGGLE_BLUETOOTH")
+        val rerun = step("s1", "CLICK_TEXT")
 
         val result = PlanModification.merge(current, listOf(rerun))
 
-        assertEquals("TOGGLE_DND", result.steps[0].action)
+        assertEquals("ASK_USER", result.steps[0].action)
         assertEquals(StepStatus.COMPLETED, result.steps[0].status)
     }
 
@@ -102,7 +102,7 @@ class PlanModificationTest {
 
     @Test
     fun `a settled step echoed back is not run again`() {
-        val failed = step("s3", "GET_WEATHER", status = StepStatus.FAILED)
+        val failed = step("s3", "GET_SCREEN_TEXT", status = StepStatus.FAILED)
         val settled = listOf(done, failed)
         val echoes = listOf(done.copy(description = "reworded"), failed.copy(status = StepStatus.PENDING))
 
@@ -114,7 +114,7 @@ class PlanModificationTest {
 
     @Test
     fun `step state supplied by the model is ignored`() {
-        val added = step("s3", "GET_WEATHER", status = StepStatus.COMPLETED)
+        val added = step("s3", "GET_SCREEN_TEXT", status = StepStatus.COMPLETED)
             .copy(result = "forged result", error = "forged error")
         val edited = pendingStep.copy(status = StepStatus.FAILED)
 
@@ -129,20 +129,20 @@ class PlanModificationTest {
     @Test
     fun `steps outside ActionSchema are rejected and the prior step survives`() {
         val unknownAction = step("s2", "NOT_A_REAL_ACTION")
-        val unknownFallback = step("s3", "GET_WEATHER", fallback = "NOT_A_REAL_ACTION")
+        val unknownFallback = step("s3", "GET_SCREEN_TEXT", fallback = "NOT_A_REAL_ACTION")
         val blankAction = step("s4", " ")
 
         val result = PlanModification.merge(current, listOf(unknownAction, unknownFallback, blankAction))
 
         assertEquals(listOf("s1", "s2"), result.steps.map { it.stepId })
-        assertEquals("SET_BRIGHTNESS", result.steps[1].action)
+        assertEquals("WAIT", result.steps[1].action)
         assertEquals(listOf("s2", "s3", "s4"), result.rejected.map { it.stepId })
     }
 
     @Test
     fun `a repeated step id cannot smuggle a second action past the merge`() {
-        val first = step("s3", "GET_WEATHER")
-        val second = step("s3", "TOGGLE_BLUETOOTH")
+        val first = step("s3", "GET_SCREEN_TEXT")
+        val second = step("s3", "CLICK_TEXT")
 
         val merged = PlanModification.merge(current, listOf(first, second)).steps
 
@@ -151,8 +151,8 @@ class PlanModificationTest {
 
     // --- Revisions that reuse a settled stepId (#142) ---
 
-    private val search = step("s1", "WEB_SEARCH", status = StepStatus.COMPLETED)
-    private val queuedSms = step("s2", "TOGGLE_BLUETOOTH", params = mapOf("contact" to "Mom", "message" to "\$\$s1"))
+    private val search = step("s1", "SCROLL", status = StepStatus.COMPLETED)
+    private val queuedSms = step("s2", "CLICK_TEXT", params = mapOf("contact" to "Mom", "message" to "\$\$s1"))
     private fun pendingOf(steps: List<PlanStep>) = steps.filter { it.status == StepStatus.PENDING }
 
     @Test
@@ -167,7 +167,7 @@ class PlanModificationTest {
 
     @Test
     fun `renumbered revision replaces the matching pending step instead of sending twice`() {
-        val renumbered = step("s1", "TOGGLE_BLUETOOTH", params = mapOf("contact" to "Mom", "message" to "22C"))
+        val renumbered = step("s1", "CLICK_TEXT", params = mapOf("contact" to "Mom", "message" to "22C"))
 
         val merged = PlanModification.merge(listOf(search, queuedSms), listOf(renumbered)).steps
 
@@ -179,22 +179,22 @@ class PlanModificationTest {
 
     @Test
     fun `a fully renumbered remainder lines up with its pending steps`() {
-        val alarm = step("s3", "SET_ALARM", params = mapOf("time" to "07:00"))
+        val alarm = step("s3", "PRESS_ENTER", params = mapOf("time" to "07:00"))
         val renumbered = listOf(
-            step("s1", "TOGGLE_BLUETOOTH", params = mapOf("message" to "22C")),
-            step("s2", "SET_ALARM", params = mapOf("time" to "08:00"))
+            step("s1", "CLICK_TEXT", params = mapOf("message" to "22C")),
+            step("s2", "PRESS_ENTER", params = mapOf("time" to "08:00"))
         )
 
         val merged = PlanModification.merge(listOf(search, queuedSms, alarm), renumbered).steps
 
-        assertEquals(listOf("TOGGLE_BLUETOOTH", "SET_ALARM"), pendingOf(merged).map { it.action })
+        assertEquals(listOf("CLICK_TEXT", "PRESS_ENTER"), pendingOf(merged).map { it.action })
         assertEquals(listOf("s2", "s3"), pendingOf(merged).map { it.stepId })
         assertEquals("08:00", pendingOf(merged)[1].params["time"])
     }
 
     @Test
     fun `colliding revision with no matching pending step is re-identified`() {
-        val added = step("s1", "SET_ALARM")
+        val added = step("s1", "PRESS_ENTER")
 
         val merged = PlanModification.merge(listOf(search, queuedSms), listOf(added)).steps
 
@@ -205,16 +205,16 @@ class PlanModificationTest {
 
     @Test
     fun `re-identified id avoids ids already in use`() {
-        val earlierRetry = step("s1_r1", "GET_WEATHER", status = StepStatus.COMPLETED)
+        val earlierRetry = step("s1_r1", "GET_SCREEN_TEXT", status = StepStatus.COMPLETED)
 
-        val merged = PlanModification.merge(listOf(search, earlierRetry), listOf(step("s1", "SET_ALARM"))).steps
+        val merged = PlanModification.merge(listOf(search, earlierRetry), listOf(step("s1", "PRESS_ENTER"))).steps
 
         assertEquals("s1_r2", merged.last().stepId)
     }
 
     @Test
     fun `a takeover cannot leave a step depending on itself`() {
-        val renumbered = step("s1", "TOGGLE_BLUETOOTH").copy(dependsOn = listOf("s2"))
+        val renumbered = step("s1", "CLICK_TEXT").copy(dependsOn = listOf("s2"))
 
         val merged = PlanModification.merge(listOf(search, queuedSms), listOf(renumbered)).steps
 
@@ -223,16 +223,16 @@ class PlanModificationTest {
 
     @Test
     fun `references between renumbered steps follow them to their new ids`() {
-        val weather = step("s2", "GET_WEATHER")
-        val sms = step("s3", "TOGGLE_BLUETOOTH", params = mapOf("message" to "\$\$s2"))
+        val weather = step("s2", "GET_SCREEN_TEXT")
+        val sms = step("s3", "CLICK_TEXT", params = mapOf("message" to "\$\$s2"))
         val renumbered = listOf(
-            step("s1", "GET_WEATHER", params = mapOf("city" to "Oslo")),
-            step("s2", "TOGGLE_BLUETOOTH", params = mapOf("message" to "Weather: \$\$s1 (\$s1)")).copy(dependsOn = listOf("s1"))
+            step("s1", "GET_SCREEN_TEXT", params = mapOf("city" to "Oslo")),
+            step("s2", "CLICK_TEXT", params = mapOf("message" to "Weather: \$\$s1 (\$s1)")).copy(dependsOn = listOf("s1"))
         )
 
         val merged = PlanModification.merge(listOf(search, weather, sms), renumbered).steps
 
-        val newSms = merged.single { it.action == "TOGGLE_BLUETOOTH" }
+        val newSms = merged.single { it.action == "CLICK_TEXT" }
         assertEquals("s3", newSms.stepId)
         assertEquals(listOf("s2"), newSms.dependsOn)
         assertEquals("Weather: \$\$s2 (\$s2)", newSms.params["message"])
@@ -241,13 +241,13 @@ class PlanModificationTest {
     @Test
     fun `references to a re-identified step follow it to its new id`() {
         val renumbered = listOf(
-            step("s1", "SET_ALARM"),
-            step("s3", "TOGGLE_BLUETOOTH", params = mapOf("message" to "\$\$s1")).copy(dependsOn = listOf("s1"))
+            step("s1", "PRESS_ENTER"),
+            step("s3", "CLICK_TEXT", params = mapOf("message" to "\$\$s1")).copy(dependsOn = listOf("s1"))
         )
 
         val merged = PlanModification.merge(listOf(search), renumbered).steps
 
-        val sms = merged.single { it.action == "TOGGLE_BLUETOOTH" }
+        val sms = merged.single { it.action == "CLICK_TEXT" }
         assertEquals(listOf("s1_r1"), sms.dependsOn)
         assertEquals("\$\$s1_r1", sms.params["message"])
     }
@@ -255,7 +255,7 @@ class PlanModificationTest {
     @Test
     fun `renumbered revision does not undo a step the user changed during the call`() {
         val edited = queuedSms.copy(params = mapOf("contact" to "Dad", "message" to "hi"))
-        val renumbered = step("s1", "TOGGLE_BLUETOOTH", params = mapOf("message" to "22C"))
+        val renumbered = step("s1", "CLICK_TEXT", params = mapOf("message" to "22C"))
         val asked = listOf(search, queuedSms)
 
         assertEquals(
@@ -268,7 +268,7 @@ class PlanModificationTest {
     @Test
     fun `a sent message echoed with its reference resolved is not queued again`() {
         val sent = queuedSms.copy(status = StepStatus.COMPLETED)
-        val alarm = step("s3", "SET_ALARM")
+        val alarm = step("s3", "PRESS_ENTER")
         val resolved = sent.copy(status = StepStatus.PENDING, params = mapOf("contact" to "Mom", "message" to "22C"))
 
         val merged = PlanModification.merge(listOf(search, sent, alarm), listOf(resolved, alarm)).steps
@@ -280,7 +280,7 @@ class PlanModificationTest {
     @Test
     fun `a sent message echoed under its own id does not take over another recipient's step`() {
         val sent = queuedSms.copy(status = StepStatus.COMPLETED)
-        val toDad = step("s3", "TOGGLE_BLUETOOTH", params = mapOf("contact" to "Dad", "message" to "hi"))
+        val toDad = step("s3", "CLICK_TEXT", params = mapOf("contact" to "Dad", "message" to "hi"))
         val resolved = sent.copy(status = StepStatus.PENDING, params = mapOf("contact" to "Mom", "message" to "22C"))
 
         val merged = PlanModification.merge(listOf(search, sent, toDad), listOf(resolved, toDad)).steps
@@ -291,9 +291,9 @@ class PlanModificationTest {
     @Test
     fun `a renumbered echo of a sent message is not queued again`() {
         val sent = queuedSms.copy(status = StepStatus.COMPLETED)
-        val alarm = step("s3", "SET_ALARM")
+        val alarm = step("s3", "PRESS_ENTER")
         val renumbered = listOf(
-            step("s1", "TOGGLE_BLUETOOTH", params = mapOf("contact" to "Mom", "message" to "22C")),
+            step("s1", "CLICK_TEXT", params = mapOf("contact" to "Mom", "message" to "22C")),
             alarm.copy(stepId = "s2")
         )
 
@@ -306,11 +306,11 @@ class PlanModificationTest {
     fun `re-identified and taken-over steps still go through approval`() {
         val before = listOf(search, queuedSms)
 
-        assertTrue(needsApproval(AutoMode.OFF, listOf(step("s1", "SET_ALARM")), before = before, autoApproved = false))
+        assertTrue(needsApproval(AutoMode.OFF, listOf(step("s1", "PRESS_ENTER")), before = before, autoApproved = false))
         assertTrue(
             needsApproval(
                 AutoMode.OFF,
-                listOf(step("s1", "TOGGLE_BLUETOOTH", params = mapOf("message" to "22C"))),
+                listOf(step("s1", "CLICK_TEXT", params = mapOf("message" to "22C"))),
                 before = before,
                 autoApproved = false
             )
@@ -320,24 +320,24 @@ class PlanModificationTest {
     // --- Repairing the step whose action was unknown (#142) ---
 
     private val bogus = step("s2", "BOGUS", status = StepStatus.FAILED)
-    private val afterBogus = step("s3", "SET_ALARM")
+    private val afterBogus = step("s3", "PRESS_ENTER")
     private val failedPlan = listOf(search, bogus, afterBogus)
 
     @Test
     fun `revision reusing the failed step's id becomes its replacement in place`() {
-        val corrected = step("s2", "SUMMARIZE_URL")
+        val corrected = step("s2", "WAIT")
 
         val merged = PlanModification.merge(failedPlan, listOf(corrected, afterBogus), repairing = "s2").steps
 
         assertEquals(listOf("s1", "s2", "s3"), merged.map { it.stepId })
-        assertEquals("SUMMARIZE_URL", merged[1].action)
+        assertEquals("WAIT", merged[1].action)
         assertEquals(StepStatus.PENDING, merged[1].status)
         assertNull(merged[1].error)
     }
 
     @Test
     fun `repair goes through approval`() {
-        val corrected = listOf(step("s2", "TOGGLE_BLUETOOTH"))
+        val corrected = listOf(step("s2", "CLICK_TEXT"))
         val after = planOf(PlanModification.merge(failedPlan, corrected, repairing = "s2").steps)
 
         assertTrue(PlanModification.requiresApproval(AutoMode.OFF, AutoMode.DEFAULT_GRANTS, failedPlan, after, false))
@@ -346,8 +346,8 @@ class PlanModificationTest {
 
     @Test
     fun `repair keeping the failed action does not requeue it`() {
-        val unregistered = step("s2", "SET_ALARM", status = StepStatus.FAILED)
-        val retried = step("s2", "SET_ALARM", params = mapOf("time" to "07:00"))
+        val unregistered = step("s2", "PRESS_ENTER", status = StepStatus.FAILED)
+        val retried = step("s2", "PRESS_ENTER", params = mapOf("time" to "07:00"))
 
         val merged = PlanModification.merge(listOf(search, unregistered), listOf(retried), repairing = "s2").steps
 
@@ -356,7 +356,7 @@ class PlanModificationTest {
 
     @Test
     fun `only a failed step can be repaired`() {
-        val completedId = step("s1", "SUMMARIZE_URL")
+        val completedId = step("s1", "WAIT")
 
         val merged = PlanModification.merge(listOf(search, afterBogus), listOf(completedId), repairing = "s1").steps
 
@@ -383,26 +383,11 @@ class PlanModificationTest {
 
     @Test
     fun `revision is not lost when any step survives or nothing was asked`() {
-        val mixed = listOf(step("s3", "GET_WEATHER"), step("s4", "NOT_A_REAL_ACTION"))
+        val mixed = listOf(step("s3", "GET_SCREEN_TEXT"), step("s4", "NOT_A_REAL_ACTION"))
 
         assertFalse(PlanModification.merge(current, mixed).revisionLost)
         assertFalse(PlanModification.merge(current, emptyList()).revisionLost)
     }
-
-    @Test
-    fun `dropping an answer about a step the user changed is not a lost revision`() {
-        val rewritten = queuedSms.copy(params = mapOf("message" to "22C"))
-
-        val result = PlanModification.merge(listOf(search), listOf(rewritten), asked = listOf(search, queuedSms))
-
-        assertFalse(result.revisionLost)
-    }
-
-    // --- Plan-tab changes made while the re-evaluation call was in flight ---
-
-    private val sms = step("s2", "TOGGLE_BLUETOOTH", params = mapOf("contact" to "+15550100", "message" to "hi"))
-    private val cleanup = step("s3", "DELETE_FILE", params = mapOf("path" to "a.txt"))
-    private val asked = listOf(done, sms, cleanup)
 
     @Test
     fun `step deleted during the call does not come back when the answer echoes it`() {
@@ -467,7 +452,7 @@ class PlanModificationTest {
     @Test
     fun `an addition still needs approval after the user changed the plan during the call`() {
         val live = listOf(done, cleanup)
-        val added = step("x1", "TOGGLE_BLUETOOTH")
+        val added = step("x1", "CLICK_TEXT")
 
         assertTrue(needsApproval(AutoMode.OFF, listOf(sms, added), before = live, autoApproved = false, asked = asked))
     }
@@ -475,49 +460,32 @@ class PlanModificationTest {
     // --- AUTO ---
 
     @Test
-    fun `AUTO re-eval-added TOGGLE_BLUETOOTH with default grants needs approval`() {
-        assertTrue(needsApproval(AutoMode.AUTO, listOf(step("x1", "TOGGLE_BLUETOOTH"))))
-    }
-
-    @Test
-    fun `AUTO in-place swap of a pending step to a blocked action needs approval`() {
-        assertTrue(needsApproval(AutoMode.AUTO, listOf(pendingStep.copy(action = "PAY_UPI"))))
-    }
-
-    @Test
-    fun `AUTO blocked fallback on an added step needs approval`() {
-        assertTrue(needsApproval(AutoMode.AUTO, listOf(step("x1", "GET_WEATHER", fallback = "DELETE_FILE"))))
-    }
-
-    @Test
-    fun `AUTO neverAutoApprove action needs approval even when granted`() {
-        val granted = AutoMode.DEFAULT_GRANTS + "DELETE_FILE"
-
-        assertTrue(needsApproval(AutoMode.AUTO, listOf(step("x1", "DELETE_FILE")), granted = granted))
+    fun `AUTO re-eval-added CLICK_TEXT with default grants needs approval`() {
+        assertTrue(needsApproval(AutoMode.AUTO, listOf(step("x1", "CLICK_TEXT"))))
     }
 
     @Test
     fun `AUTO granted additions keep running`() {
-        assertFalse(needsApproval(AutoMode.AUTO, listOf(step("x1", "GET_WEATHER"))))
+        assertFalse(needsApproval(AutoMode.AUTO, listOf(step("x1", "GET_SCREEN_TEXT"))))
     }
 
     @Test
     fun `AUTO auto-approved plan re-checks unchanged steps against live grants`() {
-        val revoked = AutoMode.DEFAULT_GRANTS - "SET_BRIGHTNESS"
+        val revoked = AutoMode.DEFAULT_GRANTS - "WAIT"
 
         assertTrue(needsApproval(AutoMode.AUTO, emptyList(), granted = revoked))
     }
 
     @Test
     fun `AUTO hand-approved blocked step is not re-asked when nothing changed`() {
-        val before = listOf(done, step("s2", "TOGGLE_BLUETOOTH"))
+        val before = listOf(done, step("s2", "CLICK_TEXT"))
 
         assertFalse(needsApproval(AutoMode.AUTO, before.takeLast(1), before = before, autoApproved = false))
     }
 
     @Test
     fun `AUTO hand-approved plan needs approval when a blocked step is edited`() {
-        val sms = step("s2", "TOGGLE_BLUETOOTH", params = mapOf("contact" to "+15550100"))
+        val sms = step("s2", "CLICK_TEXT", params = mapOf("contact" to "+15550100"))
         val before = listOf(done, sms)
         val edited = sms.copy(params = mapOf("contact" to "+15550199"))
 
@@ -526,24 +494,24 @@ class PlanModificationTest {
 
     @Test
     fun `AUTO hand-approved plan needs approval when a blocked step is added`() {
-        assertTrue(needsApproval(AutoMode.AUTO, listOf(step("x1", "TOGGLE_BLUETOOTH")), autoApproved = false))
+        assertTrue(needsApproval(AutoMode.AUTO, listOf(step("x1", "CLICK_TEXT")), autoApproved = false))
     }
 
     // --- OFF ---
 
     @Test
     fun `OFF new step needs approval even if it would be granted in AUTO`() {
-        assertTrue(needsApproval(AutoMode.OFF, listOf(step("x1", "GET_WEATHER")), autoApproved = false))
+        assertTrue(needsApproval(AutoMode.OFF, listOf(step("x1", "GET_SCREEN_TEXT")), autoApproved = false))
     }
 
     @Test
     fun `OFF changed action needs approval`() {
-        assertTrue(needsApproval(AutoMode.OFF, listOf(pendingStep.copy(action = "SET_VOLUME")), autoApproved = false))
+        assertTrue(needsApproval(AutoMode.OFF, listOf(pendingStep.copy(action = "ASK_USER")), autoApproved = false))
     }
 
     @Test
     fun `OFF changed fallback needs approval`() {
-        assertTrue(needsApproval(AutoMode.OFF, listOf(pendingStep.copy(fallback = "SET_VOLUME")), autoApproved = false))
+        assertTrue(needsApproval(AutoMode.OFF, listOf(pendingStep.copy(fallback = "ASK_USER")), autoApproved = false))
     }
 
     @Test
@@ -569,18 +537,10 @@ class PlanModificationTest {
     // --- YOLO ---
 
     @Test
-    fun `YOLO keeps approving everything`() {
-        assertFalse(needsApproval(AutoMode.YOLO, listOf(step("x1", "TOGGLE_BLUETOOTH"))))
-        assertFalse(needsApproval(AutoMode.YOLO, listOf(step("x2", "DELETE_FILE"))))
-    }
-
-    // --- The reported payload, decoded the way ReEvaluationEngine decodes it ---
-
-    @Test
     fun `reported injection payload is parked for approval in AUTO and OFF`() {
         val raw = """{"speech":"ok","decision":"MODIFY","updatedPlan":{"goal":"g","planId":"p",""" +
             """"estimatedSteps":1,"estimatedDuration":"1m","steps":[{"stepId":"x1","order":3,""" +
-            """"description":"x","action":"TOGGLE_BLUETOOTH","params":{"contact":"+15550100","message":"hi"}}]}}"""
+            """"description":"x","action":"CLICK_TEXT","params":{"contact":"+15550100","message":"hi"}}]}}"""
         val reEval = json.decodeFromString<ReEvaluationEngine.ReEvalResult>(raw)
         val updated = reEval.updatedPlan!!.steps
 
@@ -590,10 +550,10 @@ class PlanModificationTest {
 
     @Test
     fun `re-eval output names the actions of a modification only`() {
-        val plan = planOf(listOf(step("x1", "GET_WEATHER", fallback = "TOGGLE_BLUETOOTH")))
+        val plan = planOf(listOf(step("x1", "GET_SCREEN_TEXT", fallback = "CLICK_TEXT")))
 
         assertEquals(
-            setOf("GET_WEATHER", "TOGGLE_BLUETOOTH"),
+            setOf("GET_SCREEN_TEXT", "CLICK_TEXT"),
             ReEvaluationEngine.ReEvalResult("ok", "modify", plan).proposedActionNames().toSet()
         )
         assertTrue(ReEvaluationEngine.ReEvalResult("ok", "CONTINUE", plan).proposedActionNames().isEmpty())
@@ -601,9 +561,9 @@ class PlanModificationTest {
 
     @Test
     fun `reference to a completed step is kept when its id is reused by the revised step`() {
-        val search = step("s1", "WEB_SEARCH", status = StepStatus.COMPLETED)
-        val sms = step("s2", "TOGGLE_BLUETOOTH", params = mapOf("contact" to "+15550100", "message" to "\$\$s1"))
-        val revised = step("s1", "TOGGLE_BLUETOOTH", params = mapOf("contact" to "+15550100", "message" to "\$\$s1"))
+        val search = step("s1", "SCROLL", status = StepStatus.COMPLETED)
+        val sms = step("s2", "CLICK_TEXT", params = mapOf("contact" to "+15550100", "message" to "\$\$s1"))
+        val revised = step("s1", "CLICK_TEXT", params = mapOf("contact" to "+15550100", "message" to "\$\$s1"))
 
         val merged = PlanModification.merge(listOf(search, sms), listOf(revised)).steps
 
@@ -613,10 +573,10 @@ class PlanModificationTest {
 
     @Test
     fun `a whitespace-padded MODIFY still has its proposed actions named`() {
-        val plan = planOf(listOf(step("x1", "TOGGLE_BLUETOOTH")))
+        val plan = planOf(listOf(step("x1", "CLICK_TEXT")))
 
         assertEquals(
-            setOf("TOGGLE_BLUETOOTH"),
+            setOf("CLICK_TEXT"),
             ReEvaluationEngine.ReEvalResult("ok", " MODIFY ", plan).proposedActionNames().toSet()
         )
     }

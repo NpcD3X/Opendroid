@@ -2,6 +2,7 @@ package com.opendroid.ai.core.agent
 
 import android.content.Context
 import com.opendroid.ai.actions.ActionDispatcher
+import com.opendroid.ai.actions.askForConfirmation
 import com.opendroid.ai.actions.base.ActionResult
 import com.opendroid.ai.core.llm.LLMProviderFactory
 import com.opendroid.ai.core.llm.LLMRequest
@@ -365,6 +366,7 @@ class AgentLoop @Inject constructor(
     private val llmProviderFactory: LLMProviderFactory,
     private val planManager: PlanManager,
     private val actionDispatcher: ActionDispatcher,
+    private val actionGuard: com.opendroid.ai.core.guard.ActionGuard,
     private val actionSequenceExecutor: ActionSequenceExecutor,
     private val memoryManager: MemoryManager,
     private val conversationRepository: ConversationRepository,
@@ -1224,6 +1226,7 @@ class AgentLoop @Inject constructor(
      * read, not suspending, so this capture is safe to do here.
      */
     override fun cancelCurrentTask() {
+        actionGuard.stop()
         onStopSpeakingCallback?.invoke()
         val jobToCancel = currentJob
         currentJob = null
@@ -1321,6 +1324,7 @@ class AgentLoop @Inject constructor(
     }
 
     private suspend fun executePlanLoop(plan: Plan, context: Context, sessionId: String, autoApproved: Boolean = false) {
+        actionGuard.beginTask()
         planManager.updatePlanStatus(PlanStatus.RUNNING)
         var currentPlanState = planManager.currentPlan.value ?: return
         // A terminal plan refuses RUNNING. Falling through would report it COMPLETED.
@@ -1369,7 +1373,9 @@ class AgentLoop @Inject constructor(
             )
 
             // Execute the action dispatcher
-            var actionResult = try {
+            // Every action that touches an app waits for the user's yes first.
+            val notConfirmed = confirmEveryAction(stepToExecute, resolvedParams, sessionId)
+            var actionResult = notConfirmed ?: try {
                 var result = actionSequenceExecutor.dispatch(stepToExecute.action, resolvedParams, context)
 
                 resolveNeedsInput(result, stepToExecute.action, resolvedParams, context, sessionId)
@@ -1527,7 +1533,12 @@ class AgentLoop @Inject constructor(
                     // A cancel during the primary must not fire the fallback, which can be
                     // a SEND_SMS or MAKE_CALL the user just stopped.
                     currentCoroutineContext().ensureActive()
-                    val fallbackResult = try {
+                    val fallbackRefused = confirmEveryAction(
+                        stepToExecute.copy(action = stepToExecute.fallback),
+                        resolvedParams,
+                        sessionId
+                    )
+                    val fallbackResult = fallbackRefused ?: try {
                         actionSequenceExecutor.dispatch(stepToExecute.fallback, resolvedParams, context)
                     } catch (e: CancellationException) {
                         throw e
@@ -1646,7 +1657,42 @@ class AgentLoop @Inject constructor(
     ) {
         planManager.updateStepStatus(step.stepId, StepStatus.FAILED, error = declined.message)
         planManager.cancelPlan(planId)
-        speakAndSaveMessage("Okay, I won't go ahead with that.", sessionId)
+        val stoppedByGuard = declined.message.startsWith(com.opendroid.ai.core.guard.ActionGuard.STOP_PREFIX)
+        speakAndSaveMessage(
+            if (stoppedByGuard) declined.message else "Okay, I won't go ahead with that.",
+            sessionId
+        )
+    }
+
+    /**
+     * Asks the user to approve one action before it runs. Returns null when they said yes
+     * (or the action only talks to them), otherwise the refusal. Nothing is auto-approved:
+     * there is no setting that skips this question.
+     */
+    private suspend fun confirmEveryAction(
+        step: PlanStep,
+        params: Map<String, String>,
+        sessionId: String
+    ): ActionResult? {
+        val canonical = actionDispatcher.canonicalActionName(step.action, params)
+        if (canonical !in com.opendroid.ai.core.guard.CoreActions.HANDLERS) return null
+        if (canonical in com.opendroid.ai.core.guard.CoreActions.NO_SCREEN_ACTIONS) return null
+        val shown = params.entries.joinToString(", ") { "${it.key}=${it.value.take(60)}" }
+        val question = "Allow this step? ${step.description}\nAction: $canonical" +
+            (if (shown.isNotEmpty()) " ($shown)" else "") + "\nReply yes or no."
+        val result = askForConfirmation(question) { message ->
+            conversationRepository.insertMessage(
+                sessionId,
+                ChatMessage(
+                    id = UUID.randomUUID().toString(),
+                    text = message,
+                    sender = ChatMessage.Sender.AGENT,
+                    modelBadge = "System"
+                )
+            )
+            awaitUserResponse(sessionId)
+        }
+        return if (result.success) null else result
     }
 
     /**

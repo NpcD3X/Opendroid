@@ -1,6 +1,7 @@
 package com.opendroid.ai.actions
 
 import android.Manifest
+import com.opendroid.ai.core.guard.AppPolicy
 import android.accessibilityservice.AccessibilityService
 import android.app.NotificationManager
 import android.bluetooth.BluetoothAdapter
@@ -407,27 +408,13 @@ class SystemActions @Inject constructor(
             val mainIntent = Intent(Intent.ACTION_MAIN, null).apply {
                 addCategory(Intent.CATEGORY_LAUNCHER)
             }
-            val resolveInfos = pm.queryIntentActivities(mainIntent, 0)
-            
-            // 1. Try to find a match among launcher apps first
-            var matchedPackage = resolveInfos.find {
-                val label = it.loadLabel(pm).toString()
-                val pkgName = it.activityInfo.packageName
-                label.contains(appName, ignoreCase = true) || pkgName.contains(appName, ignoreCase = true)
-            }?.activityInfo?.packageName
-
-            // 2. If not found in launcher apps, try matching installed applications as a fallback
-            if (matchedPackage == null) {
-                try {
-                    val packages = pm.getInstalledApplications(0)
-                    matchedPackage = packages.find {
-                        val label = pm.getApplicationLabel(it).toString()
-                        label.contains(appName, ignoreCase = true) || it.packageName.contains(appName, ignoreCase = true)
-                    }?.packageName
-                } catch (e: Exception) {
-                    // Ignore installed applications check exceptions
-                }
-            }
+            // Only allow-listed apps are ever considered; everything else is invisible here.
+            val matchedPackage = pm.queryIntentActivities(mainIntent, 0)
+                .filter { AppPolicy.isAllowed(it.activityInfo.packageName) }
+                .find {
+                    it.loadLabel(pm).toString().contains(appName, ignoreCase = true) ||
+                        it.activityInfo.packageName.contains(appName, ignoreCase = true)
+                }?.activityInfo?.packageName
 
             return if (matchedPackage != null) {
                 val intent = pm.getLaunchIntentForPackage(matchedPackage)
@@ -441,7 +428,7 @@ class SystemActions @Inject constructor(
                     ActionResult(false, null, "Launcher intent not found for $matchedPackage")
                 }
             } else {
-                ActionResult(false, null, "App '$appName' not installed.")
+                ActionResult(false, null, "I can only open apps on the allowed list, and '$appName' is not one of them (or is not installed).")
             }
         }
     }

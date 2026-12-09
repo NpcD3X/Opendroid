@@ -6,6 +6,9 @@ import com.opendroid.ai.actions.base.Action
 import com.opendroid.ai.actions.base.ActionResult
 import com.opendroid.ai.core.agent.ActionSchema
 import com.opendroid.ai.core.agent.DeviceStateProvider
+import com.opendroid.ai.core.guard.ActionGuard
+import com.opendroid.ai.core.guard.CoreActions
+import com.opendroid.ai.core.guard.GuardedAction
 import com.opendroid.ai.data.db.dao.UnknownActionDao
 import com.opendroid.ai.data.db.entities.UnknownActionEntity
 import kotlinx.coroutines.CancellationException
@@ -28,16 +31,8 @@ import javax.inject.Singleton
 @Singleton
 class ActionDispatcher @Inject constructor(
     private val systemActions: SystemActions,
-    private val calendarActions: CalendarActions,
-    private val transportActions: TransportActions,
-    private val informationActions: InformationActions,
-    private val mediaActions: MediaActions,
-    private val foodShoppingActions: FoodShoppingActions,
-    private val smartHomeActions: SmartHomeActions,
-    private val financeActions: FinanceActions,
-    private val macroActions: MacroActions,
     private val advancedControlActions: AdvancedControlActions,
-    private val routineActions: RoutineActions,
+    private val actionGuard: ActionGuard,
     private val autoMapper: ActionAutoMapper,
     private val unknownActionDao: UnknownActionDao,
     private val deviceStateProvider: DeviceStateProvider
@@ -98,18 +93,12 @@ class ActionDispatcher @Inject constructor(
     }
 
     // ── Centralized Action Registry ─────────────────────────────────
+    // Only the core handlers are registered, each wrapped by the guard. Anything else the
+    // model names (or any alias of it) has no handler and is refused as an unknown action.
     private val actionsMap: Map<String, Action> = buildMap {
-        putAll(systemActions.getActions().associateBy { it.name })
-        putAll(calendarActions.getActions().associateBy { it.name })
-        putAll(transportActions.getActions().associateBy { it.name })
-        putAll(informationActions.getActions().associateBy { it.name })
-        putAll(mediaActions.getActions().associateBy { it.name })
-        putAll(foodShoppingActions.getActions().associateBy { it.name })
-        putAll(smartHomeActions.getActions().associateBy { it.name })
-        putAll(financeActions.getActions().associateBy { it.name })
-        putAll(macroActions.getActions().associateBy { it.name })
-        putAll(advancedControlActions.getActions().associateBy { it.name })
-        putAll(routineActions.getActions().associateBy { it.name })
+        (systemActions.getActions() + advancedControlActions.getActions())
+            .filter { it.name in CoreActions.HANDLERS }
+            .forEach { put(it.name, GuardedAction(it, actionGuard)) }
     }
 
     fun hasAction(actionName: String): Boolean =

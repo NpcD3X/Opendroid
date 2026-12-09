@@ -52,6 +52,7 @@ object OpenDroidRoutes {
     const val ABOUT = "about"
     const val PERMISSIONS = "permissions"
     const val CRASH_LOG = "crash_log"
+    const val ACTION_LOG = "action_log"
     const val ROUTINES = "routines"
 }
 
@@ -159,6 +160,9 @@ fun OpenDroidNavigation(
                 onNavigateToCrashLog = {
                     navController.navigate(OpenDroidRoutes.CRASH_LOG)
                 },
+                onNavigateToActionLog = {
+                    navController.navigate(OpenDroidRoutes.ACTION_LOG)
+                },
                 onNavigateToRoutines = {
                     navController.navigate(OpenDroidRoutes.ROUTINES)
                 }
@@ -223,6 +227,15 @@ fun OpenDroidNavigation(
             )
         }
 
+        composable(OpenDroidRoutes.ACTION_LOG) {
+            ActionLogScreen(
+                viewModel = hiltViewModel(),
+                onBack = {
+                    navController.popBackStack()
+                }
+            )
+        }
+
         composable(OpenDroidRoutes.CRASH_LOG) {
             CrashLogScreen(
                 viewModel = hiltViewModel(),
@@ -264,6 +277,7 @@ fun MainDashboard(
     onNavigateToAbout: () -> Unit,
     onNavigateToPermissions: () -> Unit = {},
     onNavigateToCrashLog: () -> Unit = {},
+    onNavigateToActionLog: () -> Unit = {},
     onNavigateToRoutines: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -396,6 +410,7 @@ fun MainDashboard(
                         onNavigateToAbout = onNavigateToAbout,
                         onNavigateToPermissions = onNavigateToPermissions,
                         onNavigateToCrashLog = onNavigateToCrashLog,
+                        onNavigateToActionLog = onNavigateToActionLog,
                         onNavigateToRoutines = onNavigateToRoutines
                     )
                 }

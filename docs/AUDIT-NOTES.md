@@ -66,3 +66,66 @@ Nothing here has been built or run on a phone unless it says so. CI is the only 
 - Version rules force: error_prone_annotations 2.47.0, kotlinx-coroutines requests below 1.9 to 1.9.0, kotlin-stdlib 2.0/2.1 to
   2.4.0 in test-device tooling only. Behaviour on a phone with these versions is untested.
 - Instrumented tests passed on API 26 and 36 emulators; nothing was run on a real phone.
+
+## Version pins (added or changed in #9) — check these in the audit
+
+Facts were gathered on 2026-12-09 from public pages (mvnrepository, Snyk, GitHub releases). Where a point could not be confirmed it
+says so. Upgrading any of these needs new SHA-256 entries in `gradle/verification-metadata.xml`, so each upgrade is your decision.
+
+| Pin (where) | Why it exists | Newest version seen | Known security notices |
+|---|---|---|---|
+| `com.google.guava:guava:33.4.8-jre` (direct dependency, `app/build.gradle`) | `ListenableFuture` must exist at run time; its Android-flavour jar is one that already has a recorded checksum | 33.8.0-jre (3 Nov 2026) | **Snyk lists a high-severity "Allocation of Resources Without Limits or Throttling" (SNYK-JAVA-COMGOOGLEGUAVA-20825054) affecting every version below 33.7.2, so 33.4.8 is in range.** I inferred this from the range; mvnrepository shows one vulnerability on 33.4.8 without detail. I did not confirm how the app could reach the affected code. Suggested decision: upgrade to 33.7.2 or later in its own PR with new checksums. |
+| `com.google.code.gson:gson:2.11.0` (direct) | Version already verified in the checksum file | 2.15.0 (24 Oct 2026) | Snyk: only 2.2.3 to below 2.8.9 affected; 2.11.0 not affected |
+| `error_prone_annotations` forced to `2.47.0` (all configurations) | Removing libraries changed the winner to 2.27.0, which has no checksum | 2.52.0 on Maven Central (I did not confirm it is the latest) | None found; annotations only, no run-time code |
+| `kotlinx-coroutines*` requests below 1.9 forced to `1.9.0` (all configurations) | A 1.3.4 pom was being requested, which has no checksum | 1.11.0 (8 May) | No security fix noted in recent release notes (not exhaustively checked) |
+| `kotlin-stdlib` / `kotlin-stdlib-common` 2.0.x and 2.1.x forced to `2.4.0` (only `unified-test-platform*` configurations, i.e. emulator test tooling, never in the app) | Same checksum reason | Kotlin 2.4.20 released 7 Sep 2026; I did not confirm it is the latest stable | None found |
+| `com.google.guava:listenablefuture` forced to `9999.0-empty-to-avoid-conflict-with-guava` (only `ksp*` configurations, i.e. build-time processor) | Version 1.0 had no checksum; the empty stub is correct only because Guava supplies the class | n/a (stub artifact) | n/a |
+
+## Plan PR 5: app allow-list, blind rule, core actions
+
+### What changed
+- Compiled-in app lists in `core/guard/AppPolicy.kt`: allow-list = Firefox only (`org.mozilla.firefox`), package name only. Never-list = your
+  36 apps + permission/installer/file-picker/system UI/keyboard/launcher screens + this app. Default-deny. Unit tests check the exact
+  contents, that nothing is on both lists, and that the never-list is checked first.
+- Fingerprint (signing certificate) matching is **reserved in the design only**: nothing is built or checked. A package name can be
+  claimed by another app on a phone where it is not installed; this is a known gap until that check exists.
+- `core/guard/ScreenGate.kt`: the agent reads or acts only if the window in front is an ordinary app window of an allowed app and
+  nothing else is beside or over it. Otherwise it stops and says so. Reads only package names and window flags.
+- The accessibility service reaches the screen through one function (`guardedRoot`); the service config lists only Firefox in
+  `packageNames`; screenshots are switched off completely (full-display capture removed from use); click-by-coordinates and gesture
+  dispatch removed.
+- Typing sets the field text directly (`ACTION_SET_TEXT`). It never opens the keyboard, pastes or uses the clipboard. If it fails the
+  task stops and tells you. The keyboard window is never opened by the gate (only app windows are asked for their package).
+- Actions cut to: OPEN_APP, CLICK_TEXT, CLICK_ID, TYPE_TEXT, SCROLL, PRESS_ENTER, GET_SCREEN_TEXT, WAIT, ASK_USER, CHAT. The schema the
+  model sees lists only these; the dispatcher registers only these, each wrapped by the guard. OPEN_APP can only find allow-listed apps.
+- Every action that touches an app (including a fallback action) asks you first. This runs even in Auto or YOLO plan modes (those are removed in plan PR 6).
+  ASK_USER, CHAT and WAIT do not ask because they touch no app.
+- Stop switch (existing stop button now also blocks any in-flight action), step limit of 25 per plan run, append-only local action log
+  (one file per day, 30-day cleanup, view-only screen: Settings -> Action log), locked-on text rows in Settings.
+
+### Not verified (needs the phone)
+- Whether `getWindows()` returns the windows we expect on your phone while `packageNames` limits events to Firefox. If it does not,
+  the agent will pause (fail closed), not act. Minimum Android version for the window checks: 8.0 (API 26, same as the app).
+- Whether Firefox exposes its page and fields to accessibility enough for `ACTION_SET_TEXT` on every field type (search box, web
+  forms, fields inside web pages). If a field refuses, the task stops by design.
+- Whether the Huawei launcher and the notification shade report as expected so the gate pauses on them.
+- The gate trusts the package name the system reports for a window. It cannot tell a fake app using Firefox's package name.
+- Reading the front app's root node to learn its package is still access to that window by the service (package name only); nothing else is read until the gate allows it.
+- GET_SCREEN_TEXT returns text from the allowed app, which goes to OpenRouter. A web page open in Firefox may contain anything.
+  Fencing of that text as untrusted is plan PR 7.
+- The action-log screen and the Settings rows were not rendered; no compile or UI run exists besides CI.
+- After a "needs input" retry (you supply a missing value), the retried action is not asked a second time; you supplied the value yourself.
+
+### Deliberately deferred
+- Fingerprint (BiometricPrompt) gate and the optional test-mode content log: no core action moves money, changes power state or destroys
+  data, so there is nothing to gate yet. Both come with plan PR 7b (settings) or whichever PR first adds such an action.
+- Dead action handler classes and their tests (calendar, finance, smart home, macros, routines, media, etc.) remain in the source but are
+  unreachable (not registered, not in the schema). To delete in a follow-up. `ActionAutoMapper` alias table, `AliasResolver`, prompts,
+  `PlanValidator.DATA_PRODUCING_ACTIONS` still mention removed actions.
+- Tests removed in this PR: tests for schema entries of removed actions (enum synonym validation, file-path param rules, finance
+  app restriction, macro placeholders, etc.) and tests whose subject was the neverAutoApprove flag of removed actions. Enum-synonym and
+  path-rule logic still exists in `ActionSchema` but no core action exercises it, so it has no test now.
+- `AutoMode.DEFAULT_GRANTS` is now four read-only actions (GET_SCREEN_TEXT, SCROLL, WAIT, ASK_USER); plan PR 6 removes the modes.
+
+### Entering the OpenRouter key
+Settings -> OpenRouter key field. The never-list restricts the agent, not you.

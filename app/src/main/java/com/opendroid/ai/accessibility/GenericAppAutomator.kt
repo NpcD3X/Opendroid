@@ -77,9 +77,4 @@ object GenericAppAutomator {
         val service = OpenDroidAccessibilityService.getInstance() ?: return false
         return service.performScroll(forward)
     }
-
-    fun clickCoordinates(x: Float, y: Float): Boolean {
-        val service = OpenDroidAccessibilityService.getInstance() ?: return false
-        return service.clickCoordinates(x, y)
-    }
 }
