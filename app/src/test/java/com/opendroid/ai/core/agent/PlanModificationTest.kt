@@ -389,6 +389,12 @@ class PlanModificationTest {
         assertFalse(PlanModification.merge(current, emptyList()).revisionLost)
     }
 
+    // --- Plan-tab changes made while the re-evaluation call was in flight ---
+
+    private val sms = step("s2", "CLICK_TEXT", params = mapOf("contact" to "+15550100", "message" to "hi"))
+    private val cleanup = step("s3", "PRESS_ENTER", params = mapOf("path" to "a.txt"))
+    private val asked = listOf(done, sms, cleanup)
+
     @Test
     fun `step deleted during the call does not come back when the answer echoes it`() {
         val live = listOf(done, cleanup)

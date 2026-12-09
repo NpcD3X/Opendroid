@@ -77,22 +77,26 @@ class ClickTargetingAccuracyInstrumentationTest {
         assertOnlyClicked(A11yProbeActivity.rowClicks)
     }
 
+    /**
+     * Since plan PR 5 the real service refuses to act on any app that is not on the allow-list.
+     * The probe screen belongs to this app, which is on the never-list, so an id click through
+     * the service must do nothing at all. (The id-targeting logic itself is a pure traversal
+     * function; the other scenarios here still cover click targeting against a UiAutomation root.)
+     */
     @Test
-    fun idClickPicksTheTargetOverASameTextDifferentIdDecoy() {
+    fun idClickThroughTheServiceDoesNothingWhileOurOwnScreenIsInFront() {
         val service = AccessibilityServiceTestHarness.enableService()
         val viewId = A11yProbeActivity.targetViewIdName(
             InstrumentationRegistry.getInstrumentation().targetContext
         )
         ActivityScenario.launch(A11yProbeActivity::class.java).use {
-            AccessibilityServiceTestHarness.await(message = "service sees the probe screen") {
-                service.getScreenText().contains(A11yProbeActivity.ID_SHARED_TEXT)
+            AccessibilityServiceTestHarness.await(message = "probe screen visible to UiAutomation") {
+                val root = AccessibilityServiceTestHarness.uiAutomation.rootInActiveWindow
+                root != null && nodeTraversal.screenText(root).contains(A11yProbeActivity.ID_SHARED_TEXT)
             }
-            assertTrue(
-                "findAndClickById reported no click for $viewId",
-                service.findAndClickById(viewId),
-            )
-            awaitClick(A11yProbeActivity.idTargetClicks, "id-targeted button")
-            assertOnlyClicked(A11yProbeActivity.idTargetClicks)
+            assertFalse("the service must not click an app that is not allowed", service.findAndClickById(viewId))
+            android.os.SystemClock.sleep(500)
+            assertOnlyClicked(null)
         }
     }
 
