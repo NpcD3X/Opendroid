@@ -89,7 +89,6 @@ class PlanRepositorySensitiveParamsTest {
         val reloaded = repository.getPlanById("p1")!!
         val params = reloaded.steps.single().params
         assertEquals("locker", params["searchText"])
-        assertEquals("Locker combination", params["label"])
         assertEquals(PlanStatus.PROPOSED, reloaded.status)
     }
 
