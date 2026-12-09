@@ -284,6 +284,16 @@ configurations.configureEach {
             details.useVersion('2.47.0')
             details.because('use the already-verified jar')
         }
+        if (details.requested.group == 'org.jetbrains.kotlinx' &&
+                details.requested.name.startsWith('kotlinx-coroutines')) {
+            def parts = (details.requested.version ?: '').tokenize('.')
+            def major = parts.size() > 0 ? (parts[0].isInteger() ? parts[0].toInteger() : 0) : 0
+            def minor = parts.size() > 1 ? (parts[1].isInteger() ? parts[1].toInteger() : 0) : 0
+            if (major == 1 && minor < 9) {
+                details.useVersion('1.9.0')
+                details.because('older requests resolve to the already-verified 1.9.0')
+            }
+        }
         if (details.requested.group == 'com.google.guava' &&
                 details.requested.name == 'listenablefuture') {
             details.useVersion('9999.0-empty-to-avoid-conflict-with-guava')

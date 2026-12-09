@@ -1018,8 +1018,6 @@ class AgentLoop @Inject constructor(
                     val plannerResponse = plannerDeferred.await()
                     val criticResponse = criticDeferred.await()
 
-                    reportLocalPlanningLatency(plannerResponse)
-                    reportLocalPlanningLatency(criticResponse)
 
                     val mergePrompt = """
                         ${PlanningPrompts.MERGE_SYSTEM_PROMPT}
@@ -1045,7 +1043,6 @@ class AgentLoop @Inject constructor(
                             responseFormat = ResponseFormat.JSON
                         )
                     )
-                    reportLocalPlanningLatency(mergeResponse)
 
                     parsePlanFromLlmResponse(mergeResponse.content, userMsg.text)
                 }
