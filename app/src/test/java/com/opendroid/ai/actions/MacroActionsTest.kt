@@ -168,4 +168,30 @@ class MacroActionsTest {
         assertFalse(result.data!!.contains("secret-"))
     }
 
+    private class InMemoryMacroDao(
+        vararg initial: MacroEntity,
+        private val deleteSucceeds: Boolean = true
+    ) : MacroDao {
+        private val macros = initial.toMutableList()
+        private val flow = MutableStateFlow(macros.toList())
+
+        override fun getAllMacrosFlow(): Flow<List<MacroEntity>> = flow
+        override suspend fun getAllMacros(): List<MacroEntity> = macros.toList()
+        override suspend fun getMacroById(id: String): MacroEntity? = macros.firstOrNull { it.id == id }
+        override suspend fun getMacroByName(name: String): MacroEntity? = macros.firstOrNull { it.name == name }
+        override suspend fun insertMacro(macro: MacroEntity) {
+            macros.removeAll { it.id == macro.id }
+            macros += macro
+            flow.value = macros.toList()
+        }
+        override suspend fun deleteMacro(id: String) {
+            if (!deleteSucceeds) return
+            macros.removeAll { it.id == id }
+            flow.value = macros.toList()
+        }
+        override suspend fun clearAllMacros() {
+            macros.clear()
+            flow.value = emptyList()
+        }
+    }
 }
