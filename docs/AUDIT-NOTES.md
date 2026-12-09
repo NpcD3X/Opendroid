@@ -6,7 +6,7 @@ Nothing here has been built or run on a phone unless it says so. CI is the only 
 ## Removal PR (plan PRs 3 + 4 + 2b)
 
 ### Not verified
-- No local Android build exists. A static reference checker was used; CI `tests` is the first real compile.
+- No local Android build exists. A static reference checker was used; CI is the only compile (see CI findings below).
 - Dependency removal (Retrofit, Coil, Lottie, ML Kit GenAI, Shizuku, litertlm) and the pruned
   `verification-metadata.xml` are not build-verified. A CI failure about a missing checksum or class is possible.
 - Only directly owned dependency groups were pruned from `verification-metadata.xml`; leftover transitive entries may remain.
@@ -40,3 +40,29 @@ Nothing here has been built or run on a phone unless it says so. CI is the only 
 - `MediaPlaybackVerifier.awaitVerifiedPlayback` returns false (fails closed) because it relied on notification-listener access.
 - The contact-verification action (`VERIFY_CONTACT`) was removed with the contacts permission.
 - Morning briefing no longer includes notifications.
+
+### CI findings on GitHub #9 and how they were fixed
+- First run failed everywhere on dependency verification, not on code. Removing libraries changed which versions Gradle
+  picks, so it asked for jars with no recorded checksum (error_prone_annotations 2.27.0, listenablefuture 1.0,
+  kotlinx-coroutines-core 1.3.4 pom, kotlin-stdlib/-common 2.0.0). Fixed by version rules in `app/build.gradle` that point
+  those requests at versions already in `verification-metadata.xml`. No checksum was added; verification stays on.
+- A first attempt pinned `listenablefuture` to the empty stub everywhere and crashed the API 36 instrumented test
+  (`ListenableFuture` missing at run time). Replaced by declaring guava 33.4.8 (already verified) and limiting the stub pin to ksp.
+- Real compile errors then showed: leftover calls to `reportLocalPlanningLatency` / `recordPlanningLatency` (removed), and
+  tests still using removed routes/actions. Fixed in code and tests; no guard test was weakened or deleted.
+- A kotlin-stdlib pin applied to every configuration broke Android Lint (it needs its own stdlib). It now applies only to the
+  `unified-test-platform*` tooling configurations.
+- Two runs failed on Maven Central `429 Too Many Requests`; those were infrastructure, not code.
+
+### Tests changed in #9 (check these in the audit)
+- Tests that used removed actions (SEND_SMS, AUTO_REPLY_TOGGLE, etc.) now use still-existing actions (TYPE_TEXT, TOGGLE_WIFI,
+  TOGGLE_BLUETOOTH, PAY_UPI) to check the same rules. Deleted tests covered only deleted code (contact picker, on-device model
+  registry, LiteRT, auto-reply prompts, contact-resolution validator, `ResourceCleanupTest`, `DeviceStateLocationTest`).
+- `NeverAutoApproveTest` now expects eleven flagged actions (DISMISS_NOTIFICATION was removed).
+- Money/ordering actions (PAY_UPI, ORDER_FOOD, BOOK_UBER, ...) still exist in the schema; plan PR 5 cuts the action list.
+
+### Additional dependency notes
+- Guava (33.4.8) is now a direct dependency only so ListenableFuture exists at run time; R8 shrinks it. Not measured.
+- Version rules force: error_prone_annotations 2.47.0, kotlinx-coroutines requests below 1.9 to 1.9.0, kotlin-stdlib 2.0/2.1 to
+  2.4.0 in test-device tooling only. Behaviour on a phone with these versions is untested.
+- Instrumented tests passed on API 26 and 36 emulators; nothing was run on a real phone.
