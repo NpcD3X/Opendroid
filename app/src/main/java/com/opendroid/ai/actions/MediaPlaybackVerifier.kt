@@ -1,12 +1,7 @@
 package com.opendroid.ai.actions
 
-import android.content.ComponentName
 import android.content.Context
 import android.media.MediaMetadata
-import android.media.session.MediaSessionManager
-import android.media.session.PlaybackState
-import com.opendroid.ai.core.service.OpenDroidNotificationListener
-import kotlinx.coroutines.delay
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -33,42 +28,12 @@ class AndroidMediaPlaybackVerifier @Inject constructor() : MediaPlaybackVerifier
         app: String,
         query: String
     ): Boolean {
-        val sessionManager = context.getSystemService(MediaSessionManager::class.java)
-            ?: return false
-        val listenerComponent = ComponentName(context, OpenDroidNotificationListener::class.java)
-        val deadline = System.currentTimeMillis() + VERIFICATION_TIMEOUT_MS
-
-        do {
-            val controllers = try {
-                sessionManager.getActiveSessions(listenerComponent)
-            } catch (_: SecurityException) {
-                // The notification-listener permission is required to inspect
-                // other apps' media sessions. Fail closed when it is absent.
-                return false
-            } catch (_: RuntimeException) {
-                return false
-            }
-
-            if (controllers.any { controller ->
-                    isTargetApp(controller.packageName, app) &&
-                        controller.playbackState?.state == PlaybackState.STATE_PLAYING &&
-                        matchesQuery(controller.metadata, query)
-                }) {
-                return true
-            }
-
-            if (System.currentTimeMillis() < deadline) {
-                delay(POLL_INTERVAL_MS)
-            }
-        } while (System.currentTimeMillis() < deadline)
-
+        // Reading other apps' media sessions needs the notification-listener permission,
+        // which this app no longer has. Playback can't be verified, so this fails closed.
         return false
     }
 
     companion object {
-        private const val VERIFICATION_TIMEOUT_MS = 5_000L
-        private const val POLL_INTERVAL_MS = 250L
-
         internal fun isTargetApp(packageName: String, app: String): Boolean {
             return when (app.lowercase()) {
                 "spotify" -> packageName == SPOTIFY_PACKAGE

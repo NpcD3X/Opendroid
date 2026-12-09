@@ -12,25 +12,24 @@ import org.junit.Test
 class NeverAutoApproveTest {
 
     @Test
-    fun `exactly the spec's twelve actions are flagged`() {
+    fun `exactly the spec's eleven actions are flagged`() {
         val flagged = ActionSchema.ALL_ACTIONS.filter { it.neverAutoApprove }.map { it.name }.toSet()
         assertEquals(
             setOf(
                 // Money
                 "PAY_UPI", "ORDER_FOOD", "ORDER_GROCERY", "BOOK_UBER", "BOOK_OLA",
                 // Irreversible / destructive
-                "INSTALL_APP", "RESTART_DEVICE", "DELETE_FILE", "DELETE_MACRO", "CLEAR_BROWSER_DATA", "LOCK_DOOR",
-                "DISMISS_NOTIFICATION"
+                "INSTALL_APP", "RESTART_DEVICE", "DELETE_FILE", "DELETE_MACRO", "CLEAR_BROWSER_DATA", "LOCK_DOOR"
             ),
             flagged
         )
     }
 
     @Test
-    fun `communication sends stay grantable`() {
-        assertFalse(ActionSchema.isNeverAutoApprove("SEND_SMS"))
-        assertFalse(ActionSchema.isNeverAutoApprove("SEND_EMAIL"))
-        assertFalse(ActionSchema.isNeverAutoApprove("SEND_WHATSAPP"))
+    fun `reversible settings toggles stay grantable`() {
+        assertFalse(ActionSchema.isNeverAutoApprove("TOGGLE_WIFI"))
+        assertFalse(ActionSchema.isNeverAutoApprove("TOGGLE_BLUETOOTH"))
+        assertFalse(ActionSchema.isNeverAutoApprove("SET_VOLUME"))
     }
 
     @Test

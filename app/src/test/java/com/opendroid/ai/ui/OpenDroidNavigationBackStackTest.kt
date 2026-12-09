@@ -119,7 +119,7 @@ class OpenDroidNavigationBackStackTest {
     fun `the back stack survives a process-death style save and restore`() {
         val navController = newController()
         navController.navigateAfterSplash(isOnboardingCompleted = true)
-        navController.navigate(OpenDroidRoutes.NOTIFICATION_HISTORY)
+        navController.navigate(OpenDroidRoutes.PERMISSIONS)
 
         val savedState = navController.saveState()
         assertNotNull(savedState)
@@ -131,7 +131,7 @@ class OpenDroidNavigationBackStackTest {
         }
 
         assertEquals(
-            OpenDroidRoutes.NOTIFICATION_HISTORY,
+            OpenDroidRoutes.PERMISSIONS,
             restored.currentDestination?.route
         )
         assertTrue(restored.popBackStack())
@@ -150,8 +150,6 @@ class OpenDroidNavigationBackStackTest {
             OpenDroidRoutes.HELP_CENTER,
             OpenDroidRoutes.LICENSE,
             OpenDroidRoutes.ABOUT,
-            OpenDroidRoutes.AUTO_REPLY_SETTINGS,
-            OpenDroidRoutes.NOTIFICATION_HISTORY,
             OpenDroidRoutes.PERMISSIONS,
             OpenDroidRoutes.CRASH_LOG
         )

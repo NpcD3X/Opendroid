@@ -12,16 +12,6 @@
             column="62"/>
     </issue>
 
-    <issue
-        id="AppCompatCustomView"
-        message="This custom view should extend `androidx.appcompat.widget.AppCompatImageView` instead"
-        errorLine1="    inner class FloatingWidgetView(context: Context) : android.widget.ImageView(context) {"
-        errorLine2="                                                       ~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/opendroid/ai/accessibility/OpenDroidAccessibilityService.kt"
-            line="357"
-            column="56"/>
-    </issue>
 
     <issue
         id="ModifierParameter"

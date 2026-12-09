@@ -9,16 +9,12 @@ import com.opendroid.ai.core.security.SensitiveMemoryStore
 import com.opendroid.ai.core.security.UserProfileStore
 import com.opendroid.ai.core.settings.AndroidAppSettingsStore
 import com.opendroid.ai.core.settings.AppSettingsStore
-import com.opendroid.ai.accessibility.AndroidCallFlowVerifier
-import com.opendroid.ai.accessibility.CallFlowVerifier
 import com.opendroid.ai.actions.AndroidMediaPlaybackVerifier
 import com.opendroid.ai.actions.ActionDispatcher
 import com.opendroid.ai.actions.MediaPlaybackVerifier
 import com.opendroid.ai.core.agent.ActionSequenceExecutor
 import com.opendroid.ai.core.agent.AgentLoop
 import com.opendroid.ai.core.agent.ChatAgent
-import com.opendroid.ai.core.llm.OnDeviceEngineReleaser
-import com.opendroid.ai.core.llm.providers.LiteRTLMProvider
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -64,16 +60,6 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideSocialCredentialStore(@ApplicationContext context: Context): com.opendroid.ai.core.security.SocialCredentialStore {
-        return com.opendroid.ai.core.security.AndroidSocialCredentialStore(context)
-    }
-
-    @Provides
-    @Singleton
-    fun provideCallFlowVerifier(): CallFlowVerifier = AndroidCallFlowVerifier()
-
-    @Provides
-    @Singleton
     fun provideMediaPlaybackVerifier(): MediaPlaybackVerifier = AndroidMediaPlaybackVerifier()
 
     @Provides
@@ -84,15 +70,6 @@ object AppModule {
             .readTimeout(60, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
             .build()
-    }
-
-    // Lazy: LiteRTLMProvider itself depends on ModelRepository, which takes this releaser.
-    @Provides
-    @Singleton
-    fun provideOnDeviceEngineReleaser(
-        liteRTProvider: dagger.Lazy<LiteRTLMProvider>
-    ): OnDeviceEngineReleaser = OnDeviceEngineReleaser { modelDir ->
-        liteRTProvider.get().releaseIfLoadedFrom(modelDir)
     }
 
     @Provides

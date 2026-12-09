@@ -10,97 +10,57 @@ import org.junit.Test
 class ConnectionTestPlannerTest {
 
     @Test
-    fun `connection test persists the on-screen key and endpoint before probing`() {
+    fun `connection test persists the on-screen key before probing`() {
         // The provider under test reads the saved config; the key field saves on a 1 s
         // debounce, so the saved config can still hold the previous key.
-        val saved = LLMConfig(
-            apiKeys = mapOf("Custom OpenAI Compatible" to "old-key", "OpenAI" to "sk-openai"),
-            customEndpoints = mapOf("Custom OpenAI Compatible" to "https://old.example/v1")
-        )
-        val onScreen = saved.copy(
-            apiKeys = saved.apiKeys + ("Custom OpenAI Compatible" to "new-key"),
-            customEndpoints = mapOf("Custom OpenAI Compatible" to "https://new.example/v1")
-        )
+        val saved = LLMConfig(apiKeys = mapOf("OpenRouter" to "old-key"))
+        val onScreen = saved.copy(apiKeys = mapOf("OpenRouter" to "new-key"))
 
         val flushed = ConnectionTestPlanner.withCandidateConnection(
             saved = saved,
             candidate = onScreen,
-            providerName = "Custom OpenAI Compatible"
+            providerName = "OpenRouter"
         )
 
-        assertEquals("new-key", flushed.apiKeys["Custom OpenAI Compatible"])
-        assertEquals("https://new.example/v1", flushed.customEndpoints["Custom OpenAI Compatible"])
-        assertEquals("sk-openai", flushed.apiKeys["OpenAI"])
-    }
-
-    @Test
-    fun `connection test persists the on-screen Ollama url`() {
-        val saved = LLMConfig(ollamaUrl = "http://old:11434")
-        val flushed = ConnectionTestPlanner.withCandidateConnection(
-            saved = saved,
-            candidate = saved.copy(ollamaUrl = "http://new:11434"),
-            providerName = "Ollama"
-        )
-        assertEquals("http://new:11434", flushed.ollamaUrl)
+        assertEquals("new-key", flushed.apiKeys["OpenRouter"])
     }
 
     @Test
     fun `missing api key is AuthMissing without probing`() {
         val gap = ConnectionTestPlanner.configurationGap(
-            LLMConfig(activeProvider = "OpenAI", apiKeys = emptyMap()),
-            "OpenAI"
+            LLMConfig(apiKeys = emptyMap()),
+            "OpenRouter"
         )
         assertEquals(LLMError.AuthMissing, gap?.reason)
-        assertEquals("OpenAI", gap?.provider)
+        assertEquals("OpenRouter", gap?.provider)
     }
 
     @Test
-    fun `configured providers exclude incomplete snapshots`() {
-        val config = LLMConfig(
-            apiKeys = mapOf("OpenAI" to "sk-test"),
-            ollamaUrl = "",
-            copilotUrl = ""
+    fun `a blank key counts as missing and a real key as configured`() {
+        assertEquals(
+            LLMError.AuthMissing,
+            ConnectionTestPlanner.configurationGap(LLMConfig(apiKeys = mapOf("OpenRouter" to "  ")), "OpenRouter")?.reason
         )
-        val configured = ConnectionTestPlanner.configuredProviders(config)
-        assertTrue(configured.contains("OpenAI"))
-        assertTrue(!configured.contains("Ollama"))
-        assertTrue(!configured.contains("Copilot API"))
-        assertNull(ConnectionTestPlanner.configurationGap(config, "OpenAI"))
+        val config = LLMConfig(apiKeys = mapOf("OpenRouter" to "sk-test"))
+        assertEquals(listOf("OpenRouter"), ConnectionTestPlanner.configuredProviders(config))
+        assertNull(ConnectionTestPlanner.configurationGap(config, "OpenRouter"))
     }
 
     @Test
-    fun `custom endpoint missing is RequestInvalid`() {
-        val gap = ConnectionTestPlanner.configurationGap(
-            LLMConfig(apiKeys = mapOf("Custom OpenAI Compatible" to "sk")),
-            "Custom OpenAI Compatible"
-        )
-        assertEquals(LLMError.RequestInvalid, gap?.reason)
-    }
-
-    @Test
-    fun `cloud providers derive from the catalog and exclude on-device entries`() {
-        val cloud = ConnectionTestPlanner.cloudProviders()
-        val expected = ProviderCatalog.providers
-            .filter { spec -> spec.canonicalName != ProviderCatalog.ON_DEVICE }
-            .filter { spec -> spec.canonicalName != "LiteRT-LM (On-device)" }
-            .map { spec -> spec.displayName }
-
-        assertEquals(expected, cloud)
-        assertTrue(cloud.contains("Ollama"))
-        assertTrue(!cloud.contains(ProviderCatalog.ON_DEVICE))
-        assertTrue(!cloud.contains(ProviderCatalog.LEGACY_ON_DEVICE))
-        assertTrue(!cloud.contains("LiteRT-LM (On-device)"))
+    fun `the only provider to test is OpenRouter`() {
+        assertEquals(listOf("OpenRouter"), ConnectionTestPlanner.cloudProviders())
+        assertTrue(ConnectionTestPlanner.configuredProviders(LLMConfig()).isEmpty())
     }
 
     @Test
     fun `success never encodes failure as latency`() {
         val connected = ConnectionTestPlanner.success(
-            provider = "OpenAI",
-            model = "gpt-4o",
+            provider = "OpenRouter",
+            model = "some/model",
             latencyMs = 342L,
             testedAtMillis = 1L
         )
         assertEquals(342L, connected.latencyMs)
-        assertEquals("gpt-4o", connected.model)
+        assertEquals("some/model", connected.model)
     }
 }

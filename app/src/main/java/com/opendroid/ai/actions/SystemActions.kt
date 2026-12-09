@@ -12,7 +12,6 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.net.Uri
-import android.provider.ContactsContract
 import android.provider.Settings
 import android.util.Log
 import androidx.annotation.RequiresPermission
@@ -255,7 +254,6 @@ class SystemActions @Inject constructor(
         InstallAppAction(),
         CheckHardwareAction(),
         CheckPermissionAction(),
-        VerifyContactAction(),
         PromptUserSelectionAction(agentLoop),
         GetSystemInfoAction(),
         SetRingerModeAction(),
@@ -690,59 +688,6 @@ class SystemActions @Inject constructor(
             } catch (e: Exception) {
                 Log.e("CheckPermission", "Permission check failed: ${e.localizedMessage}")
                 ActionResult(false, null, "Couldn't check that permission.")
-            }
-        }
-    }
-
-    private class VerifyContactAction : Action {
-        override val name: String = "VERIFY_CONTACT"
-        // lint false positive: the cursor is closed by `?.use { }` on every path,
-        // but the Recycle detector does not model Kotlin's use() inlining. See #67.
-        @Suppress("Recycle")
-        override suspend fun execute(params: Map<String, String>, context: Context): ActionResult {
-            val contactName = params["contactName"] ?: params["contact"]
-                ?: return ActionResult(false, null, "contactName parameter is missing")
-
-            val contacts = mutableListOf<Pair<String, String>>()
-            val uri = ContactsContract.CommonDataKinds.Phone.CONTENT_URI
-            val projection = arrayOf(
-                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
-                ContactsContract.CommonDataKinds.Phone.NUMBER
-            )
-            try {
-                context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
-                    val nameIndex = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
-                    val numberIndex = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
-                    if (nameIndex != -1 && numberIndex != -1) {
-                        while (cursor.moveToNext()) {
-                            val name = cursor.getString(nameIndex) ?: ""
-                            val number = cursor.getString(numberIndex) ?: ""
-                            if (name.contains(contactName, ignoreCase = true)) {
-                                contacts.add(name to number)
-                            }
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                Log.e("ReadContacts", "Contacts failed: ${e.localizedMessage}")
-                return ActionResult(false, null, "Couldn't read your contacts.")
-            }
-
-            val uniqueContacts = contacts.distinctBy { it.first + it.second }
-
-            return when {
-                uniqueContacts.isEmpty() -> {
-                    ActionResult(false, null, "No contacts found matching '$contactName'")
-                }
-                uniqueContacts.size == 1 -> {
-                    ActionResult(true, uniqueContacts.first().second, null)
-                }
-                else -> {
-                    val optionsJson = uniqueContacts.joinToString(prefix = "[", postfix = "]") { (name, num) ->
-                        "{\"name\":\"${name.replace("\\", "\\\\").replace("\"", "\\\"")}\",\"number\":\"${num.replace("\\", "\\\\").replace("\"", "\\\"")}\"}"
-                    }
-                    ActionResult(true, optionsJson, null)
-                }
             }
         }
     }

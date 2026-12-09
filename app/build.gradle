@@ -234,33 +234,20 @@ dependencies {
 
     // Networking
     // The OkHttp BOM is the single source of truth for every com.squareup.okhttp3
-    // module (including the ones Retrofit pulls in transitively), so okhttp,
+    // module (including any transitive ones), so okhttp,
     // logging-interceptor and the MockWebServer test artifacts can never drift apart.
     implementation platform('com.squareup.okhttp3:okhttp-bom:5.4.0')
     implementation 'com.squareup.okhttp3:okhttp'
     implementation 'com.squareup.okhttp3:logging-interceptor'
-    implementation 'com.squareup.retrofit2:retrofit:3.0.0'
-    implementation 'com.squareup.retrofit2:converter-gson:3.0.0'
+    // JSON parsing of provider replies (was pulled in by the removed Retrofit converter).
+    implementation 'com.google.code.gson:gson:2.11.0'
 
-    // Optional privileged execution through Shizuku/Sui. Root execution remains a runtime
-    // fallback when a su binary is available.
-    implementation 'dev.rikka.shizuku:api:13.1.5'
-    implementation 'dev.rikka.shizuku:provider:13.1.5'
+    // WorkManager and other AndroidX libraries need ListenableFuture at run time. It used to
+    // arrive through ML Kit / LiteRT, which are removed. Guava 33.4.8 is already verified.
+    implementation 'com.google.guava:guava:33.4.8-jre'
 
     // Serialization
     implementation 'org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1'
-
-    // Coil Image Loading
-    implementation 'io.coil-kt:coil-compose:2.5.0'
-
-    // Lottie animations
-    implementation 'com.airbnb.android:lottie-compose:6.3.0'
-
-    // Google ML Kit GenAI Prompt API (Android AI Core)
-    implementation 'com.google.mlkit:genai-prompt:1.0.0-beta2'
-
-    // LiteRT-LM: On-device LLM inference fallback (no AI Core dependency)
-    implementation 'com.google.ai.edge.litertlm:litertlm-android:0.14.0'
 
     // Testing
     testImplementation 'junit:junit:4.13.2'
@@ -288,4 +275,52 @@ dependencies {
     androidTestImplementation 'androidx.compose.ui:ui-test-junit4'
     debugImplementation 'androidx.compose.ui:ui-tooling'
     debugImplementation 'androidx.compose.ui:ui-test-manifest'
+}
+
+// Removing Retrofit, Coil, Lottie and ML Kit also removed the libraries that used to win the
+// version conflict for these two artifacts, so Gradle started resolving older jars whose
+// checksums were never recorded. Resolve them to the versions that are already verified in
+// gradle/verification-metadata.xml (no new checksums, verification stays on).
+// Android's test-device tooling asks for kotlin-stdlib 2.0.x, which has no recorded checksum.
+// Only that tooling configuration is changed; lint and the app keep their own versions.
+configurations.matching { it.name.startsWith('unified-test-platform') }.configureEach {
+    resolutionStrategy.eachDependency { details ->
+        if (details.requested.group == 'org.jetbrains.kotlin' &&
+                (details.requested.name == 'kotlin-stdlib' || details.requested.name == 'kotlin-stdlib-common') &&
+                (details.requested.version ?: '').matches(/2\.[01]\..*/)) {
+            details.useVersion('2.4.0')
+            details.because('use the already-verified stdlib')
+        }
+    }
+}
+
+configurations.configureEach {
+    resolutionStrategy.eachDependency { details ->
+        if (details.requested.group == 'com.google.errorprone' &&
+                details.requested.name == 'error_prone_annotations') {
+            details.useVersion('2.47.0')
+            details.because('use the already-verified jar')
+        }
+        if (details.requested.group == 'org.jetbrains.kotlinx' &&
+                details.requested.name.startsWith('kotlinx-coroutines')) {
+            def parts = (details.requested.version ?: '').tokenize('.')
+            def major = parts.size() > 0 ? (parts[0].isInteger() ? parts[0].toInteger() : 0) : 0
+            def minor = parts.size() > 1 ? (parts[1].isInteger() ? parts[1].toInteger() : 0) : 0
+            if (major == 1 && minor < 9) {
+                details.useVersion('1.9.0')
+                details.because('older requests resolve to the already-verified 1.9.0')
+            }
+        }
+    }
+}
+
+// The code generators (ksp) only need the empty stub that guava normally brings with it.
+configurations.matching { it.name.startsWith('ksp') }.configureEach {
+    resolutionStrategy.eachDependency { details ->
+        if (details.requested.group == 'com.google.guava' &&
+                details.requested.name == 'listenablefuture') {
+            details.useVersion('9999.0-empty-to-avoid-conflict-with-guava')
+            details.because('empty stub used when guava is present; already verified')
+        }
+    }
 }

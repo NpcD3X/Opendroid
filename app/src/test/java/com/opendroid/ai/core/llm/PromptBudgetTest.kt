@@ -152,12 +152,6 @@ class PromptBudgetTest {
     }
 
     @Test
-    fun `registry qwen spec carries its ekv1280 context window`() {
-        val qwen = OnDeviceModelRegistry.findById("qwen-2.5-0.5b-it-litert")!!
-        assertEquals(1280, qwen.contextWindow)
-    }
-
-    @Test
     fun `fitMessagesToBudget retains latest message and prunes oldest when budget exceeded`() {
         val msg1 = com.opendroid.ai.data.models.ChatMessage(
             id = "1",

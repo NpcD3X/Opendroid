@@ -7,7 +7,6 @@ import com.opendroid.ai.core.agent.DeviceStateProvider
 import com.opendroid.ai.core.memory.graph.PersonalGrowthEngine
 import com.opendroid.ai.core.routine.FakeHabitDao
 import com.opendroid.ai.core.routine.FakeMacroDao
-import com.opendroid.ai.core.routine.FakeNotificationDao
 import com.opendroid.ai.core.routine.FakeSensitiveMemoryStore
 import com.opendroid.ai.core.routine.HabitRoutineEngine
 import com.opendroid.ai.core.security.ProfileStoreResult
@@ -51,13 +50,11 @@ class RoutineMemoryPromptTest {
         val memoryRepository = MemoryRepository(database.memoryDao(), database.taskHistoryDao(), database.macroDao())
         val conversationRepository = ConversationRepository(database, database.conversationDao(), database.chatSessionDao())
         val workingMemory = WorkingMemory(context, DeviceStateProvider(context))
-        val notificationIntelligence = NotificationIntelligence(FakeNotificationDao(), memoryRepository)
         val memoryExtractor = MemoryExtractor(memoryRepository)
         val personalGrowthEngine = PersonalGrowthEngine(
             memoryRepository = memoryRepository,
             sensitiveMemoryStore = FakeSensitiveMemoryStore(),
             workingMemory = workingMemory,
-            notificationIntelligence = notificationIntelligence
         )
         memoryManager = MemoryManager(
             workingMemory = workingMemory,
@@ -68,7 +65,6 @@ class RoutineMemoryPromptTest {
             memoryExtractor = memoryExtractor,
             conversationRepository = conversationRepository,
             memoryRepository = memoryRepository,
-            notificationIntelligence = notificationIntelligence,
             userProfileStore = NoProfileStore,
             context = context
         )
@@ -77,7 +73,6 @@ class RoutineMemoryPromptTest {
             context = context,
             habitDao = habitDao,
             macroDao = FakeMacroDao(),
-            notificationDao = FakeNotificationDao(),
             personalGrowthEngine = dagger.Lazy { personalGrowthEngine },
             actionSequenceExecutor = dagger.Lazy { throw UnsupportedOperationException() }
         )

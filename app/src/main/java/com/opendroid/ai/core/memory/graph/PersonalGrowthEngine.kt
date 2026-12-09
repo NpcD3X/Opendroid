@@ -1,7 +1,6 @@
 package com.opendroid.ai.core.memory.graph
 
 import android.util.Log
-import com.opendroid.ai.core.memory.NotificationIntelligence
 import com.opendroid.ai.core.memory.WorkingMemory
 import com.opendroid.ai.core.security.SensitiveMemoryStore
 import com.opendroid.ai.data.models.Memory
@@ -26,8 +25,7 @@ import javax.inject.Singleton
 class PersonalGrowthEngine @Inject constructor(
     private val memoryRepository: MemoryRepository,
     private val sensitiveMemoryStore: SensitiveMemoryStore,
-    private val workingMemory: WorkingMemory,
-    private val notificationIntelligence: NotificationIntelligence
+    private val workingMemory: WorkingMemory
 ) {
     companion object {
         private const val TAG = "PersonalGrowthEngine"
@@ -99,12 +97,6 @@ class PersonalGrowthEngine @Inject constructor(
         }
 
         return PersonalKnowledgeGraph(nodes = nodes, relations = relations)
-    }
-
-    // ── LEVEL 1: TEMPORARY MEMORY (Current Task Context) ───────────────
-
-    fun recordTemporaryTaskContext(key: String, value: String) {
-        workingMemory.location = "$key: $value"
     }
 
     // ── LEVEL 2: LONG-TERM MEMORY (Explicit User Memories) ─────────────

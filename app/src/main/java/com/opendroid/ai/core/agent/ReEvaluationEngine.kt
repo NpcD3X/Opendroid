@@ -244,7 +244,6 @@ class ReEvaluationEngine @Inject constructor(
                 throw failure
             }
 
-            llmProviderFactory.recordPlanningLatency(response)
             try {
                 val decoded = decode(cleanJsonString(response.content))
                 if (ProviderSelectionPolicy.acceptsOutput(index > 0, decoded.proposedActionNames())) {

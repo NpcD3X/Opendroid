@@ -24,16 +24,6 @@ class NetworkSurfaceGuardTest {
         "java/com/opendroid/ai/di/AppModule.kt"
     )
 
-    /**
-     * Temporary exceptions, each removed by the PR named. These files hold local
-     * (not internet) sockets or code scheduled for deletion; the network lock and the
-     * cleartext ban still apply to anything that goes through OkHttp.
-     */
-    private val temporaryExceptions = mapOf(
-        "java/com/opendroid/ai/core/service/McpServer.kt" to "removed in PR 4",
-        "java/com/opendroid/ai/core/service/McpConnectionPool.kt" to "removed in PR 4"
-    )
-
     private val forbidden = listOf(
         "HttpURLConnection", "HttpsURLConnection", "java.net.URL(", ".openConnection(", ".openStream(",
         "import java.net.Socket\n", "ServerSocket", "DatagramSocket", "SSLSocket", "WebView", "DownloadManager",
@@ -45,7 +35,6 @@ class NetworkSurfaceGuardTest {
         val hits = mutableListOf<String>()
         for (f in mainSources()) {
             val path = rel(f)
-            if (path in temporaryExceptions) continue
             val text = f.readText()
             for (token in forbidden) {
                 if (token !in text) continue
@@ -54,12 +43,6 @@ class NetworkSurfaceGuardTest {
             }
         }
         if (hits.isNotEmpty()) fail("Network code outside the locked client:\n" + hits.joinToString("\n"))
-    }
-
-    @Test fun `temporary exceptions still exist so they are not forgotten`() {
-        for ((path, why) in temporaryExceptions) {
-            assertTrue("$path no longer exists ($why); remove it from the exception list", File(mainDir, path).exists())
-        }
     }
 
     @Test fun `main code never uses the unlocked test client`() {

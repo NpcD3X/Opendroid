@@ -1,8 +1,5 @@
 package com.opendroid.ai.core.llm
 
-import com.opendroid.ai.core.llm.providers.LiteRTLMProvider
-import java.lang.reflect.Modifier
-import kotlin.coroutines.Continuation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -110,15 +107,5 @@ class PromptBudgetCollectCappedTest {
         withTimeout(10_000) { job.cancelAndJoin() }
 
         assertTrue(cancelled)
-    }
-
-    @Test
-    fun `complete path suspends instead of blocking under the provider's monitor`() {
-        // The engine is native, so the provider cannot run on the JVM. A synchronized blocking method
-        // here is what kept on-device planning uncancellable while it held the provider's lock.
-        val inference = LiteRTLMProvider::class.java.declaredMethods.single { it.name == "invokeLiteRTInference" }
-
-        assertFalse(Modifier.isSynchronized(inference.modifiers))
-        assertEquals(Continuation::class.java, inference.parameterTypes.last())
     }
 }

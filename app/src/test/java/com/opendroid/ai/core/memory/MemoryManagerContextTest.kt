@@ -3,7 +3,6 @@ package com.opendroid.ai.core.memory
 import android.app.Application
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
-import com.opendroid.ai.core.agent.Contact
 import com.opendroid.ai.core.agent.DeviceStateProvider
 import com.opendroid.ai.core.memory.graph.PersonalGrowthEngine
 import com.opendroid.ai.core.security.ProfileStoreResult
@@ -18,7 +17,6 @@ import com.opendroid.ai.data.repository.ConversationRepository
 import com.opendroid.ai.data.repository.MemoryRepository
 import kotlinx.coroutines.runBlocking
 import org.junit.After
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -57,7 +55,6 @@ class MemoryManagerContextTest {
         )
         val extractor = MemoryExtractor(memoryRepository)
         val workingMemory = WorkingMemory(context, DeviceStateProvider(context))
-        val notificationIntelligence = NotificationIntelligence(database.notificationDao(), memoryRepository)
         manager = MemoryManager(
             workingMemory = workingMemory,
             episodicMemory = EpisodicMemory(conversationRepository),
@@ -67,12 +64,10 @@ class MemoryManagerContextTest {
                 memoryRepository = memoryRepository,
                 sensitiveMemoryStore = NoSensitiveMemory,
                 workingMemory = workingMemory,
-                notificationIntelligence = notificationIntelligence
             ),
             memoryExtractor = extractor,
             conversationRepository = conversationRepository,
             memoryRepository = memoryRepository,
-            notificationIntelligence = notificationIntelligence,
             userProfileStore = NoProfile,
             context = context
         )
@@ -84,28 +79,13 @@ class MemoryManagerContextTest {
     }
 
     @Test
-    fun `a picked contact's number stays out of the prompt context`() = runBlocking {
+    fun `stored memories reach the prompt context`() = runBlocking {
         memoryRepository.saveMemory(Memory("wife_name", "Sara", MemoryType.SEMANTIC))
-        manager.storeContactPreference("John", Contact(name = "John Doe", phoneNumber = PHONE))
 
         val relevant = manager.getRelevantContext("what's a good pasta recipe?")
 
         assertTrue(relevant, relevant.contains("wife_name: Sara"))
-        assertFalse(relevant, relevant.contains(PHONE))
         assertFalse(relevant, relevant.contains("contact_pref_"))
-        assertFalse(relevant, relevant.contains("John Doe"))
-    }
-
-    @Test
-    fun `the pick is still recalled by the resolver`() = runBlocking {
-        manager.storeContactPreference("John", Contact(name = "John Doe", phoneNumber = PHONE))
-        manager.getRelevantContext("")
-
-        val recalled = manager.recallContactPreference("John")
-
-        assertEquals("John Doe", recalled?.name)
-        assertEquals(PHONE, recalled?.phoneNumber)
-        assertEquals(listOf("john" to "John Doe"), manager.getAllContactPreferences().map { it.first to it.second.name })
     }
 
     private object NoProfile : UserProfileStore {
@@ -124,7 +104,4 @@ class MemoryManagerContextTest {
         override fun clearAll(): Boolean = true
     }
 
-    private companion object {
-        const val PHONE = "+447700900123"
-    }
 }

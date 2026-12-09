@@ -28,7 +28,6 @@ import javax.inject.Singleton
 @Singleton
 class ActionDispatcher @Inject constructor(
     private val systemActions: SystemActions,
-    private val communicationActions: CommunicationActions,
     private val calendarActions: CalendarActions,
     private val transportActions: TransportActions,
     private val informationActions: InformationActions,
@@ -38,9 +37,7 @@ class ActionDispatcher @Inject constructor(
     private val financeActions: FinanceActions,
     private val macroActions: MacroActions,
     private val advancedControlActions: AdvancedControlActions,
-    private val notificationActions: NotificationActions,
     private val routineActions: RoutineActions,
-    private val socialActions: SocialActions,
     private val autoMapper: ActionAutoMapper,
     private val unknownActionDao: UnknownActionDao,
     private val deviceStateProvider: DeviceStateProvider
@@ -103,7 +100,6 @@ class ActionDispatcher @Inject constructor(
     // ── Centralized Action Registry ─────────────────────────────────
     private val actionsMap: Map<String, Action> = buildMap {
         putAll(systemActions.getActions().associateBy { it.name })
-        putAll(communicationActions.getActions().associateBy { it.name })
         putAll(calendarActions.getActions().associateBy { it.name })
         putAll(transportActions.getActions().associateBy { it.name })
         putAll(informationActions.getActions().associateBy { it.name })
@@ -113,9 +109,7 @@ class ActionDispatcher @Inject constructor(
         putAll(financeActions.getActions().associateBy { it.name })
         putAll(macroActions.getActions().associateBy { it.name })
         putAll(advancedControlActions.getActions().associateBy { it.name })
-        putAll(notificationActions.getActions().associateBy { it.name })
         putAll(routineActions.getActions().associateBy { it.name })
-        putAll(socialActions.getActions().associateBy { it.name })
     }
 
     fun hasAction(actionName: String): Boolean =

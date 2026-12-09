@@ -3,11 +3,9 @@ package com.opendroid.ai.core.memory.graph
 import android.content.Context
 import android.content.ContextWrapper
 import com.opendroid.ai.core.agent.DeviceStateProvider
-import com.opendroid.ai.core.memory.NotificationIntelligence
 import com.opendroid.ai.core.memory.WorkingMemory
 import com.opendroid.ai.core.routine.FakeMacroDao
 import com.opendroid.ai.core.routine.FakeMemoryDao
-import com.opendroid.ai.core.routine.FakeNotificationDao
 import com.opendroid.ai.core.routine.FakeSensitiveMemoryStore
 import com.opendroid.ai.core.routine.FakeTaskHistoryDao
 import com.opendroid.ai.data.repository.MemoryRepository
@@ -30,7 +28,6 @@ class PersonalGrowthEngineClearTierTest {
         memoryRepository = memoryRepository,
         sensitiveMemoryStore = sensitiveStore,
         workingMemory = WorkingMemory(context, DeviceStateProvider(context)),
-        notificationIntelligence = NotificationIntelligence(FakeNotificationDao(), memoryRepository)
     )
 
     @Test

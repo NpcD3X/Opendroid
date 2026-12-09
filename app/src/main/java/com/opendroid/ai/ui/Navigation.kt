@@ -50,12 +50,9 @@ object OpenDroidRoutes {
     const val HELP_CENTER = "help_center"
     const val LICENSE = "license"
     const val ABOUT = "about"
-    const val AUTO_REPLY_SETTINGS = "auto_reply_settings"
-    const val NOTIFICATION_HISTORY = "notification_history"
     const val PERMISSIONS = "permissions"
     const val CRASH_LOG = "crash_log"
     const val ROUTINES = "routines"
-    const val SOCIAL = "social"
 }
 
 /**
@@ -156,12 +153,6 @@ fun OpenDroidNavigation(
                 onNavigateToAbout = {
                     navController.navigate(OpenDroidRoutes.ABOUT)
                 },
-                onNavigateToAutoReply = {
-                    navController.navigate(OpenDroidRoutes.AUTO_REPLY_SETTINGS)
-                },
-                onNavigateToNotificationHistory = {
-                    navController.navigate(OpenDroidRoutes.NOTIFICATION_HISTORY)
-                },
                 onNavigateToPermissions = {
                     navController.navigate(OpenDroidRoutes.PERMISSIONS)
                 },
@@ -224,27 +215,6 @@ fun OpenDroidNavigation(
             )
         }
 
-        composable(OpenDroidRoutes.AUTO_REPLY_SETTINGS) {
-            val autoReplyViewModel = hiltViewModel<AutoReplyViewModel>()
-            AutoReplySettingsScreen(
-                viewModel = autoReplyViewModel,
-                onBack = {
-                    navController.popBackStack()
-                }
-            )
-        }
-
-        composable(OpenDroidRoutes.NOTIFICATION_HISTORY) {
-            val historyViewModel = hiltViewModel<NotificationHistoryViewModel>()
-            NotificationHistoryScreen(
-                notificationDao = historyViewModel.notificationDao,
-                onClearAll = historyViewModel::clearAll,
-                onBack = {
-                    navController.popBackStack()
-                }
-            )
-        }
-
         composable(OpenDroidRoutes.PERMISSIONS) {
             PermissionsScreen(
                 onNavigateBack = {
@@ -272,10 +242,6 @@ fun OpenDroidNavigation(
             )
         }
 
-        composable(OpenDroidRoutes.SOCIAL) {
-            val socialViewModel: SocialViewModel = hiltViewModel()
-            SocialScreen(viewModel = socialViewModel)
-        }
     }
 }
 
@@ -283,7 +249,6 @@ sealed class Screen(val route: String, val title: String, val icon: ImageVector)
     object Chat : Screen("chat", "Chat", Icons.Default.Chat)
     object Plan : Screen("plan", "Plan", Icons.Default.List)
     object Memory : Screen("memory", "Memory", Icons.Default.Star)
-    object Social : Screen("social", "Social", Icons.Default.Share)
     object Macros : Screen("macros", "Macros", Icons.Default.Build)
     object History : Screen("history", "Logs", Icons.Default.History)
     object Settings : Screen("settings", "Settings", Icons.Default.Settings)
@@ -297,8 +262,6 @@ fun MainDashboard(
     onNavigateToHelpCenter: () -> Unit,
     onNavigateToLicense: () -> Unit,
     onNavigateToAbout: () -> Unit,
-    onNavigateToAutoReply: () -> Unit = {},
-    onNavigateToNotificationHistory: () -> Unit = {},
     onNavigateToPermissions: () -> Unit = {},
     onNavigateToCrashLog: () -> Unit = {},
     onNavigateToRoutines: () -> Unit = {}
@@ -332,7 +295,6 @@ fun MainDashboard(
     val chatViewModel: ChatViewModel = hiltViewModel()
     val planViewModel: PlanViewModel = hiltViewModel()
     val memoryViewModel: MemoryViewModel = hiltViewModel()
-    val socialViewModel: SocialViewModel = hiltViewModel()
     val macroViewModel: MacroViewModel = hiltViewModel()
     val historyViewModel: HistoryViewModel = hiltViewModel()
     val settingsViewModel: SettingsViewModel = hiltViewModel()
@@ -341,7 +303,6 @@ fun MainDashboard(
         Screen.Chat,
         Screen.Plan,
         Screen.Memory,
-        Screen.Social,
         Screen.Macros,
         Screen.History,
         Screen.Settings
@@ -420,7 +381,6 @@ fun MainDashboard(
                     )
                     Screen.Plan -> PlanScreen(viewModel = planViewModel)
                     Screen.Memory -> MemoryScreen(viewModel = memoryViewModel)
-                    Screen.Social -> SocialScreen(viewModel = socialViewModel)
                     Screen.Macros -> MacrosScreen(
                         viewModel = macroViewModel,
                         onNavigateToRoutines = onNavigateToRoutines
@@ -434,8 +394,6 @@ fun MainDashboard(
                         onNavigateToHelpCenter = onNavigateToHelpCenter,
                         onNavigateToLicense = onNavigateToLicense,
                         onNavigateToAbout = onNavigateToAbout,
-                        onNavigateToAutoReply = onNavigateToAutoReply,
-                        onNavigateToNotificationHistory = onNavigateToNotificationHistory,
                         onNavigateToPermissions = onNavigateToPermissions,
                         onNavigateToCrashLog = onNavigateToCrashLog,
                         onNavigateToRoutines = onNavigateToRoutines
