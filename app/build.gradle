@@ -243,8 +243,8 @@ dependencies {
     implementation 'com.google.code.gson:gson:2.11.0'
 
     // WorkManager and other AndroidX libraries need ListenableFuture at run time. It used to
-    // arrive through ML Kit / LiteRT, which are removed. Guava 33.6.0 is already verified.
-    implementation 'com.google.guava:guava:33.6.0-jre'
+    // arrive through ML Kit / LiteRT, which are removed. Guava 33.4.8 is already verified.
+    implementation 'com.google.guava:guava:33.4.8-jre'
 
     // Serialization
     implementation 'org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1'
