@@ -200,49 +200,4 @@ class SmartHomeActionsTest {
         assertNull(context.lastStartedIntent)
     }
 
-    @Test
-    fun `lock door remains behind the irreversible approval boundary`() {
-        val definition = ActionSchema.getAction("LOCK_DOOR")
-
-        assertNotNull(definition)
-        assertTrue(definition!!.neverAutoApprove)
-        assertEquals(ActionRisk.IRREVERSIBLE, ActionSchema.riskForAction("LOCK_DOOR"))
-    }
-
-    private suspend fun execute(
-        actionName: String,
-        params: Map<String, String>,
-        context: Context
-    ): ActionResult = actions.getValue(actionName).execute(params, context)
-
-    @Suppress("DEPRECATION")
-    private fun installGoogleHomeLauncher() {
-        val component = ComponentName(GOOGLE_HOME_PACKAGE, "$GOOGLE_HOME_PACKAGE.MainActivity")
-        val packageManager = shadowOf(baseContext.packageManager)
-        packageManager.addActivityIfNotPresent(component)
-        packageManager.addIntentFilterForActivity(
-            component,
-            IntentFilter(Intent.ACTION_MAIN).apply {
-                addCategory(Intent.CATEGORY_LAUNCHER)
-            }
-        )
-    }
-
-    private class RecordingContext(
-        base: Context,
-        private val startActivityFailure: Exception? = null
-    ) : ContextWrapper(base) {
-        val startedIntents = mutableListOf<Intent>()
-        val lastStartedIntent: Intent?
-            get() = startedIntents.lastOrNull()
-
-        override fun startActivity(intent: Intent) {
-            startActivityFailure?.let { throw it }
-            startedIntents += intent
-        }
-    }
-
-    private companion object {
-        const val GOOGLE_HOME_PACKAGE = "com.google.android.apps.chromecast.app"
-    }
 }

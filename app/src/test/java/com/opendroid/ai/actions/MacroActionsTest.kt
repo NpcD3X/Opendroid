@@ -168,46 +168,4 @@ class MacroActionsTest {
         assertFalse(result.data!!.contains("secret-"))
     }
 
-    @Test
-    fun `macro management actions are registered with the expected schemas`() {
-        val delete = ActionSchema.getAction("DELETE_MACRO")
-        val list = ActionSchema.getAction("LIST_MACROS")
-
-        assertEquals(ActionCategory.MACRO, delete!!.category)
-        assertEquals(listOf("macroName"), delete.params.map { it.name })
-        assertTrue(delete.params.single().required)
-        assertTrue(delete.neverAutoApprove)
-        val (missingDeleteParam, _) = ActionSchema.validateParams("DELETE_MACRO", emptyMap())
-        assertTrue(missingDeleteParam is ActionSchema.ValidationResult.MissingParams)
-
-        assertEquals(ActionCategory.MACRO, list!!.category)
-        assertTrue(list.params.isEmpty())
-    }
-
-    private class InMemoryMacroDao(
-        vararg initial: MacroEntity,
-        private val deleteSucceeds: Boolean = true
-    ) : MacroDao {
-        private val macros = initial.toMutableList()
-        private val flow = MutableStateFlow(macros.toList())
-
-        override fun getAllMacrosFlow(): Flow<List<MacroEntity>> = flow
-        override suspend fun getAllMacros(): List<MacroEntity> = macros.toList()
-        override suspend fun getMacroById(id: String): MacroEntity? = macros.firstOrNull { it.id == id }
-        override suspend fun getMacroByName(name: String): MacroEntity? = macros.firstOrNull { it.name == name }
-        override suspend fun insertMacro(macro: MacroEntity) {
-            macros.removeAll { it.id == macro.id }
-            macros += macro
-            flow.value = macros.toList()
-        }
-        override suspend fun deleteMacro(id: String) {
-            if (!deleteSucceeds) return
-            macros.removeAll { it.id == id }
-            flow.value = macros.toList()
-        }
-        override suspend fun clearAllMacros() {
-            macros.clear()
-            flow.value = emptyList()
-        }
-    }
 }

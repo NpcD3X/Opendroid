@@ -14,7 +14,12 @@ class PhoneSafetySourceGuardTest {
     private val moduleDir: File = listOf(File("."), File("app")).first { File(it, "src/main").isDirectory }
     private val mainDir = File(moduleDir, "src/main")
     private val ai = File(mainDir, "java/com/opendroid/ai")
-    private val service = File(ai, "accessibility/OpenDroidAccessibilityService.kt").readText()
+    /** Source text without comment lines, so a sentence in a doc comment never counts as code. */
+    private fun code(f: File) = f.readLines()
+        .filterNot { it.trim().startsWith("*") || it.trim().startsWith("//") || it.trim().startsWith("/*") }
+        .joinToString("\n")
+
+    private val service = code(File(ai, "accessibility/OpenDroidAccessibilityService.kt"))
 
     private fun mainKotlin() = mainDir.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
 
@@ -23,7 +28,7 @@ class PhoneSafetySourceGuardTest {
         assertTrue(service.contains("private fun guardedRoot()"))
         // No other class reads a window root.
         val others = mainKotlin().filter { it.name != "OpenDroidAccessibilityService.kt" }
-            .filter { Regex("rootInActiveWindow|\\.windows\\b|getWindows\\(").containsMatchIn(it.readText()) }
+            .filter { Regex("rootInActiveWindow|\\.windows\\b|getWindows\\(").containsMatchIn(code(it)) }
         assertEquals(emptyList<File>(), others)
     }
 

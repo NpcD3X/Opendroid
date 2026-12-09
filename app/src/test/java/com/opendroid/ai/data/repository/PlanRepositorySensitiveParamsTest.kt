@@ -47,14 +47,14 @@ class PlanRepositorySensitiveParamsTest {
 
     @Test
     fun `alias action names are redacted too`() = runBlocking {
-        repository.savePlan(secretPlan(action = "SAVE_SECRET"))
+        repository.savePlan(secretPlan(action = "ENTER_TEXT"))
 
         assertFalse(dao.rows.getValue("p1").stepsJson.contains(SECRET))
     }
 
     @Test
     fun `undeclared params on a sensitive action are redacted`() = runBlocking {
-        val plan = secretPlan(params = mapOf("key" to "locker", "value" to SECRET), action = "STORE_SENSITIVE")
+        val plan = secretPlan(params = mapOf("searchText" to "locker", "value" to SECRET), action = "INPUT_TEXT")
 
         repository.savePlan(plan)
 
@@ -69,7 +69,7 @@ class PlanRepositorySensitiveParamsTest {
                     stepId = "s2",
                     order = 2,
                     description = "Text Sam the code $SECRET",
-                    action = "SEND_SMS",
+                    action = "CLICK_TEXT",
                     params = mapOf("contact" to "Sam", "message" to "The code is $SECRET")
                 )
             )
@@ -88,7 +88,7 @@ class PlanRepositorySensitiveParamsTest {
 
         val reloaded = repository.getPlanById("p1")!!
         val params = reloaded.steps.single().params
-        assertEquals("locker", params["key"])
+        assertEquals("locker", params["searchText"])
         assertEquals("Locker combination", params["label"])
         assertEquals(PlanStatus.PROPOSED, reloaded.status)
     }
@@ -115,7 +115,7 @@ class PlanRepositorySensitiveParamsTest {
                     stepId = "s1",
                     order = 1,
                     description = "Text Sam",
-                    action = "SEND_SMS",
+                    action = "CLICK_TEXT",
                     params = mapOf("contact" to "Sam", "message" to "The code is 4589")
                 )
             )
@@ -131,10 +131,10 @@ class PlanRepositorySensitiveParamsTest {
     private fun secretPlan(
         goal: String = "Remember my locker combination",
         description: String = "Save the locker combination",
-        action: String = "SAVE_SENSITIVE_INFO",
+        action: String = "TYPE_TEXT",
         params: Map<String, String> = mapOf(
-            "key" to "locker",
-            "secret" to SECRET,
+            "searchText" to "locker",
+            "content" to SECRET,
             "label" to "Locker combination"
         )
     ) = Plan(

@@ -1076,7 +1076,9 @@ object ActionSchema {
                 ParamDefinition("content", ParamType.STRING, true, "Content to type")
             ),
             examples = listOf("type in search box"),
-            category = ActionCategory.ADVANCED
+            category = ActionCategory.ADVANCED,
+            // What gets typed may be a password or code: never kept in stored plans or history.
+            sensitiveParams = setOf("content")
         ),
         ActionDefinition(
             name = "TYPE_ID",

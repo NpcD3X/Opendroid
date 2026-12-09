@@ -364,9 +364,8 @@ class ActionAutoMapper @Inject constructor() {
         "SAVE_PREFERENCE"         to "UPDATE_PREFERENCE",
         "SET_PREFERENCE"          to "UPDATE_PREFERENCE",
         "REMEMBER_PREFERENCE"     to "UPDATE_PREFERENCE",
-        "SAVE_SECRET"             to "SAVE_SENSITIVE_INFO",
-        "STORE_SENSITIVE"         to "SAVE_SENSITIVE_INFO",
-        "SAVE_ENCRYPTED_NOTE"     to "SAVE_SENSITIVE_INFO",
+        "ENTER_TEXT"              to "TYPE_TEXT",
+        "INPUT_TEXT"              to "TYPE_TEXT",
 
         // ── Security/privacy hallucinations → SKIP ──────────────────
         "CONFIRM_CONTACT"         to SKIP,

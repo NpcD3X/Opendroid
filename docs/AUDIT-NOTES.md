@@ -129,3 +129,16 @@ says so. Upgrading any of these needs new SHA-256 entries in `gradle/verificatio
 
 ### Entering the OpenRouter key
 Settings -> OpenRouter key field. The never-list restricts the agent, not you.
+
+### Tests changed in plan PR 5 (check these in the audit)
+- Removed because they tested schema entries of removed actions only: enum-synonym tests (TOGGLE_WIFI), file-path param tests, finance app
+  restriction, macro placeholder test, `FinanceActionsTest` PAY_UPI schema, `MacroActionsTest` schema registration, `RoutineActionsTest`
+  schema, `SmartHomeActionsTest` lock-door boundary, `PlanningPromptsTest` (its only test checked CREATE_CALENDAR_EVENT), tests that needed a
+  `neverAutoApprove` action (PAY_UPI, DELETE_FILE) in `AutoApprovalPolicyTest` and `PlanModificationTest`.
+  `NeverAutoApproveTest` now asserts that no core action is flagged and that the money/destructive names are not in the schema.
+- Privacy tests (`PlanPrivacyTest`, `PlanManagerSensitiveParamsTest`, `PlanRepositorySensitiveParamsTest`, `ExecutionHistoryPrivacyTest`) kept: their
+  sensitive action changed from SAVE_SENSITIVE_INFO to TYPE_TEXT, whose `content` is now declared sensitive, so typed text is kept out of stored plans and history.
+  Side effect: any other step text that equals the typed text is also scrubbed in stored plans. The confirmation question in the chat does show the typed text.
+- Other tests swapped action names for core ones (PlanModificationTest, AutoApprovalPolicyTest, ProviderSelectionPolicyTest, ActionDispatcherSafetyTest,
+  ActionRiskPolicyTest). Two instrumented tests that read or clicked through the real service on this app's own probe screen now assert the opposite
+  (the service refuses): the blind rule on a real emulator.
