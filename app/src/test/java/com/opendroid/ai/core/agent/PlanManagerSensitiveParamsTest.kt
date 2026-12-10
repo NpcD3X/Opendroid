@@ -135,14 +135,14 @@ class PlanManagerSensitiveParamsTest {
             stepId = "s1",
             order = 1,
             description = "Save combination $SECRET",
-            action = "SAVE_SENSITIVE_INFO",
-            params = mapOf("key" to "locker", "secret" to SECRET)
+            action = "TYPE_TEXT",
+            params = mapOf("searchText" to "locker", "content" to SECRET)
         ),
         PlanStep(
             stepId = "s2",
             order = 2,
             description = "Text Sam the code $SECRET",
-            action = "SEND_SMS",
+            action = "CLICK_TEXT",
             params = mapOf("contact" to "Sam", "message" to "The code is $SECRET")
         )
     )

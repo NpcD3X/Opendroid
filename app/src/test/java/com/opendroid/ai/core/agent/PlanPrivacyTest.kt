@@ -15,7 +15,7 @@ class PlanPrivacyTest {
 
     @Test
     fun `save sensitive info declares its secret param`() {
-        assertEquals(setOf("secret"), ActionSchema.getAction("SAVE_SENSITIVE_INFO")!!.sensitiveParams)
+        assertEquals(setOf("content"), ActionSchema.getAction("TYPE_TEXT")!!.sensitiveParams)
     }
 
     @Test
@@ -24,7 +24,7 @@ class PlanPrivacyTest {
 
         PlanPrivacy.redactPlan(plan)
 
-        assertEquals(SECRET, plan.steps.first().params["secret"])
+        assertEquals(SECRET, plan.steps.first().params["content"])
     }
 
     @Test
@@ -39,8 +39,8 @@ class PlanPrivacyTest {
         val updated = PlanPrivacy.forgetStepSecrets(planWithSecret(), "s1")
 
         val step = updated.steps.first { it.stepId == "s1" }
-        assertEquals(ExecutionHistoryPrivacy.REDACTED, step.params["secret"])
-        assertEquals("locker", step.params["key"])
+        assertEquals(ExecutionHistoryPrivacy.REDACTED, step.params["content"])
+        assertEquals("locker", step.params["searchText"])
         assertFalse(step.description.contains(SECRET))
         assertFalse(updated.goal.contains(SECRET))
         assertTrue(updated.goal.contains("locker combination"))
@@ -98,18 +98,18 @@ class PlanPrivacyTest {
     @Test
     fun `follow-up params for the last action drop the secret`() {
         val params = PlanPrivacy.redactParams(
-            "SAVE_SENSITIVE_INFO",
-            mapOf("key" to "locker", "secret" to SECRET)
+            "TYPE_TEXT",
+            mapOf("searchText" to "locker", "content" to SECRET)
         )
 
-        assertEquals(mapOf("key" to "locker", "secret" to ExecutionHistoryPrivacy.REDACTED), params)
+        assertEquals(mapOf("searchText" to "locker", "content" to ExecutionHistoryPrivacy.REDACTED), params)
     }
 
     @Test
     fun `ordinary action params are not redacted`() {
         val params = mapOf("contact" to "Sam", "message" to "hello")
 
-        assertEquals(params, PlanPrivacy.redactParams("SEND_SMS", params))
+        assertEquals(params, PlanPrivacy.redactParams("CLICK_TEXT", params))
     }
 
     @Test
@@ -117,14 +117,14 @@ class PlanPrivacyTest {
         val plan = planWithSecret().let { base ->
             base.copy(
                 steps = base.steps.map { step ->
-                    if (step.stepId == "s1") step.copy(params = mapOf("key" to "locker", "secret" to "ED")) else step
+                    if (step.stepId == "s1") step.copy(params = mapOf("searchText" to "locker", "content" to "ED")) else step
                 }
             )
         }
 
         val redacted = PlanPrivacy.redactPlan(plan)
 
-        assertEquals(ExecutionHistoryPrivacy.REDACTED, redacted.steps.first { it.stepId == "s1" }.params["secret"])
+        assertEquals(ExecutionHistoryPrivacy.REDACTED, redacted.steps.first { it.stepId == "s1" }.params["content"])
     }
 
     private fun planWithSecret() = Plan(
@@ -137,8 +137,8 @@ class PlanPrivacyTest {
                 stepId = "s1",
                 order = 1,
                 description = "Save combination $SECRET",
-                action = "SAVE_SENSITIVE_INFO",
-                params = mapOf("key" to "locker", "secret" to SECRET)
+                action = "TYPE_TEXT",
+                params = mapOf("searchText" to "locker", "content" to SECRET)
             ),
             smsStep("The code is $SECRET")
         )
@@ -148,7 +148,7 @@ class PlanPrivacyTest {
         stepId = "s2",
         order = 2,
         description = "Text Sam",
-        action = "SEND_SMS",
+        action = "CLICK_TEXT",
         params = mapOf("contact" to "Sam", "message" to message)
     )
 

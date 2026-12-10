@@ -195,16 +195,6 @@ class FinanceActionsTest {
     }
 
     @Test
-    fun `PAY_UPI schema stops offering contact names as recipients`() {
-        val definition = ActionSchema.getAction("PAY_UPI")!!
-        val to = definition.params.single { it.name == "to" }
-
-        assertFalse(to.description, to.description.contains("contact", ignoreCase = true))
-        assertTrue(to.description, to.description.contains("name@bank"))
-        assertTrue(definition.examples.toString(), definition.examples.all { it.contains("@") })
-    }
-
-    @Test
     fun `missing UPI recipient reports a failure without launching an app`() = runBlocking {
         val context = recordingContext()
 

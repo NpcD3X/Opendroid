@@ -13,19 +13,10 @@ enum class AutoMode {
 
     companion object {
         /**
-         * Allowlist seeded on first run: read-only or reversible on-device
-         * actions with no external side effects. Connectivity toggles are
-         * deliberately excluded — reversible, but can strand the device
-         * offline mid-plan.
+         * Allowlist seeded on first run: only actions that read or wait and change nothing.
+         * Per-action confirmation (plan PR 5) runs regardless of this list; plan PR 6 removes
+         * the auto modes altogether.
          */
-        val DEFAULT_GRANTS: Set<String> = setOf(
-            // INFORMATION
-            "WEB_SEARCH", "GET_WEATHER", "GET_NEWS", "CALCULATE", "TRANSLATE",
-            "DEFINE_WORD", "CONVERT_UNITS", "CURRENCY_CONVERT", "CHECK_STOCK",
-            "SUMMARIZE_URL", "FACT_CHECK",
-            // Reversible SYSTEM
-            "TOGGLE_FLASHLIGHT", "TOGGLE_DND", "SET_BRIGHTNESS", "SET_VOLUME",
-            "SET_RINGER_MODE", "GET_SYSTEM_INFO"
-        )
+        val DEFAULT_GRANTS: Set<String> = setOf("GET_SCREEN_TEXT", "SCROLL", "WAIT", "ASK_USER")
     }
 }

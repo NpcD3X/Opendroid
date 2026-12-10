@@ -19,7 +19,7 @@ class ExecutionHistoryPrivacyTest {
     @Test
     fun `sensitive action description is not free text`() {
         val description = ExecutionHistoryPrivacy.sanitizeDescription(
-            "SAVE_SENSITIVE_INFO",
+            "TYPE_TEXT",
             "Save locker combination 45-89"
         )
 
@@ -30,7 +30,7 @@ class ExecutionHistoryPrivacyTest {
     fun `other descriptions pass through`() {
         assertEquals(
             "Set an alarm",
-            ExecutionHistoryPrivacy.sanitizeDescription("SET_ALARM", "Set an alarm")
+            ExecutionHistoryPrivacy.sanitizeDescription("SCROLL", "Set an alarm")
         )
     }
 }

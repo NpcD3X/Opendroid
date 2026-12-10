@@ -46,15 +46,9 @@ class AutoModeConfigTest {
     }
 
     @Test
-    fun `default allowlist is exactly the spec's 18 actions`() {
+    fun `default allowlist is exactly the four read-only core actions`() {
         assertEquals(
-            setOf(
-                "WEB_SEARCH", "GET_WEATHER", "GET_NEWS", "CALCULATE", "TRANSLATE",
-                "DEFINE_WORD", "CONVERT_UNITS", "CURRENCY_CONVERT", "CHECK_STOCK",
-                "SUMMARIZE_URL", "FACT_CHECK",
-                "TOGGLE_FLASHLIGHT", "TOGGLE_DND", "SET_BRIGHTNESS", "SET_VOLUME",
-                "SET_RINGER_MODE", "GET_SYSTEM_INFO"
-            ),
+            setOf("GET_SCREEN_TEXT", "SCROLL", "WAIT", "ASK_USER"),
             AutoMode.DEFAULT_GRANTS
         )
     }

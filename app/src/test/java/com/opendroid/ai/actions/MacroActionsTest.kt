@@ -168,22 +168,6 @@ class MacroActionsTest {
         assertFalse(result.data!!.contains("secret-"))
     }
 
-    @Test
-    fun `macro management actions are registered with the expected schemas`() {
-        val delete = ActionSchema.getAction("DELETE_MACRO")
-        val list = ActionSchema.getAction("LIST_MACROS")
-
-        assertEquals(ActionCategory.MACRO, delete!!.category)
-        assertEquals(listOf("macroName"), delete.params.map { it.name })
-        assertTrue(delete.params.single().required)
-        assertTrue(delete.neverAutoApprove)
-        val (missingDeleteParam, _) = ActionSchema.validateParams("DELETE_MACRO", emptyMap())
-        assertTrue(missingDeleteParam is ActionSchema.ValidationResult.MissingParams)
-
-        assertEquals(ActionCategory.MACRO, list!!.category)
-        assertTrue(list.params.isEmpty())
-    }
-
     private class InMemoryMacroDao(
         vararg initial: MacroEntity,
         private val deleteSucceeds: Boolean = true

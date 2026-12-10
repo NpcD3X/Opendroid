@@ -68,14 +68,6 @@ class RoutineActionsTest {
     }
 
     @Test
-    fun `schema contains routine actions`() {
-        assertTrue(ActionSchema.isValid("RUN_ROUTINE"))
-        assertTrue(ActionSchema.isValid("GET_MORNING_BRIEFING"))
-        assertTrue(ActionSchema.isValid("DETECT_ROUTINES"))
-        assertTrue(ActionSchema.isValid("APPROVE_ROUTINE"))
-    }
-
-    @Test
     fun `RUN_ROUTINE executes routine by name`() = runBlocking {
         val routine = HabitRoutineEntity(
             id = "routine_morning",

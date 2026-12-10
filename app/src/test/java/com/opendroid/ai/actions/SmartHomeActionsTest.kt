@@ -200,15 +200,6 @@ class SmartHomeActionsTest {
         assertNull(context.lastStartedIntent)
     }
 
-    @Test
-    fun `lock door remains behind the irreversible approval boundary`() {
-        val definition = ActionSchema.getAction("LOCK_DOOR")
-
-        assertNotNull(definition)
-        assertTrue(definition!!.neverAutoApprove)
-        assertEquals(ActionRisk.IRREVERSIBLE, ActionSchema.riskForAction("LOCK_DOOR"))
-    }
-
     private suspend fun execute(
         actionName: String,
         params: Map<String, String>,

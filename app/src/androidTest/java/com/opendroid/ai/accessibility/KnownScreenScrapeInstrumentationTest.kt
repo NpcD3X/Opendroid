@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.opendroid.ai.accessibility.testfixtures.A11yProbeActivity
 import com.opendroid.ai.accessibility.testfixtures.AccessibilityServiceTestHarness
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -50,14 +51,20 @@ class KnownScreenScrapeInstrumentationTest {
         }
     }
 
+    /**
+     * The blind rule on a real device: the probe screen is this app's own screen (never-list),
+     * so the real service must return no text and report that it paused.
+     */
     @Test
-    fun serviceScrapesTheKnownScreenEndToEnd() {
+    fun serviceReadsNothingWhileOurOwnScreenIsInFront() {
         val service = AccessibilityServiceTestHarness.enableService()
         ActivityScenario.launch(A11yProbeActivity::class.java).use {
-            AccessibilityServiceTestHarness.await(message = "service scrape sees the probe headline") {
-                service.getScreenText().contains(A11yProbeActivity.HEADLINE_TEXT)
+            AccessibilityServiceTestHarness.await(message = "probe screen visible to UiAutomation") {
+                val root = AccessibilityServiceTestHarness.uiAutomation.rootInActiveWindow
+                root != null && nodeTraversal.screenText(root).contains(A11yProbeActivity.HEADLINE_TEXT)
             }
-            assertTrue(service.getScreenText().contains(A11yProbeActivity.BUTTON_TEXT))
+            assertEquals("", service.getScreenText())
+            assertTrue(service.currentGate() is com.opendroid.ai.core.guard.ScreenGate.Decision.Paused)
         }
     }
 }

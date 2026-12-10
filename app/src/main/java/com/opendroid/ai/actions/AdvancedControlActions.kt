@@ -76,7 +76,6 @@ class AdvancedControlActions @Inject constructor() {
         TypeIdAction(),
         ScrollAction(),
         GetScreenTextAction(),
-        ClickCoordinatesAction(),
         PressEnterAction(),
         WaitAction()
     )
@@ -406,7 +405,7 @@ class AdvancedControlActions @Inject constructor() {
             val content = params["content"] ?: ""
             val outcome = GenericAppAutomator.typeText(searchText, content)
             val message = when {
-                !outcome.typed -> "Couldn't find that text field."
+                !outcome.typed -> "Couldn't set the text in that field."
                 outcome.overwrittenText != null ->
                     "Typed it in, replacing the field's previous text \"${outcome.overwrittenText.take(80)}\"."
                 else -> "Typed it in!"
@@ -440,16 +439,6 @@ class AdvancedControlActions @Inject constructor() {
         override suspend fun execute(params: Map<String, String>, context: Context): ActionResult {
             val text = GenericAppAutomator.scrapeScreen()
             return ActionResult(true, text.ifEmpty { "No text visible on screen" }, null)
-        }
-    }
-
-    private class ClickCoordinatesAction : Action {
-        override val name: String = "CLICK_COORDINATES"
-        override suspend fun execute(params: Map<String, String>, context: Context): ActionResult {
-            val x = params["x"]?.toFloatOrNull() ?: return ActionResult(false, null, "x coordinate is missing or invalid")
-            val y = params["y"]?.toFloatOrNull() ?: return ActionResult(false, null, "y coordinate is missing or invalid")
-            val success = GenericAppAutomator.clickCoordinates(x, y)
-            return ActionResult(success, if (success) "Tapped there!" else "Couldn't tap at that spot.", null)
         }
     }
 

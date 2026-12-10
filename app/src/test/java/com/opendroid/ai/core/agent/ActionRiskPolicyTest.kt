@@ -7,18 +7,16 @@ import org.junit.Test
 
 class ActionRiskPolicyTest {
     @Test
-    fun `catalog derives irreversible and advanced risks`() {
-        assertEquals(ActionRisk.IRREVERSIBLE, ActionSchema.riskForAction("DELETE_FILE"))
+    fun `catalog derives advanced risk and treats unknown actions as sensitive`() {
         assertEquals(ActionRisk.ADVANCED_CONTROL, ActionSchema.riskForAction("CLICK_TEXT"))
         assertEquals(ActionRisk.SENSITIVE, ActionSchema.riskForAction("SEND_SMS"))
-        assertEquals(ActionRisk.READ_ONLY, ActionSchema.riskForAction("WEB_SEARCH"))
     }
 
     @Test
     fun `highest risk is used for a plan`() {
         assertEquals(
-            ActionRisk.IRREVERSIBLE,
-            ActionSchema.highestRisk(listOf("WEB_SEARCH", "DELETE_FILE"))
+            ActionRisk.ADVANCED_CONTROL,
+            ActionSchema.highestRisk(listOf("SEND_SMS", "CLICK_TEXT"))
         )
     }
 

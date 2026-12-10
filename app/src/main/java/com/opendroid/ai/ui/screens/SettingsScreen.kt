@@ -81,6 +81,7 @@ fun SettingsScreen(
     onNavigateToAbout: () -> Unit = {},
     onNavigateToPermissions: () -> Unit = {},
     onNavigateToCrashLog: () -> Unit = {},
+    onNavigateToActionLog: () -> Unit = {},
     onNavigateToRoutines: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -215,10 +216,35 @@ fun SettingsScreen(
 
             item {
                 SettingsCard {
+                    SectionLabel("SAFETY (ALWAYS ON)", TextPrimary)
+                    Text(
+                        text = "Confirm every action: ON. The agent asks you before each step in an app. This cannot be turned off.",
+                        fontSize = 12.sp,
+                        color = TextSecondary,
+                        modifier = Modifier.padding(vertical = 6.dp)
+                    )
+                    Text(
+                        text = "Action log: ON. Times, action names and app names are kept on this phone for 30 days, never screen content. This cannot be turned off.",
+                        fontSize = 12.sp,
+                        color = TextSecondary,
+                        modifier = Modifier.padding(vertical = 6.dp)
+                    )
+                    Text(
+                        text = "Allowed app: Firefox only. Everything else is off limits and the agent cannot see it.",
+                        fontSize = 12.sp,
+                        color = TextSecondary,
+                        modifier = Modifier.padding(vertical = 6.dp)
+                    )
+                }
+            }
+
+            item {
+                SettingsCard {
                     SectionLabel("MORE", TextPrimary)
                     NavRow("Permissions", onNavigateToPermissions)
                     NavRow("Routines", onNavigateToRoutines)
                     NavRow("Connection benchmark", onNavigateToBenchmark)
+                    NavRow("Action log (view only)", onNavigateToActionLog)
                     NavRow("Crash logs", onNavigateToCrashLog)
                     NavRow("Privacy policy", onNavigateToPrivacyPolicy)
                     NavRow("Terms of use", onNavigateToTermsOfUse)
