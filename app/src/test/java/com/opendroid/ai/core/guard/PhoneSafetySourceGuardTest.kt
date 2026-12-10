@@ -65,7 +65,7 @@ class PhoneSafetySourceGuardTest {
 
     @Test fun `the typing action has no fallback path`() {
         val advanced = File(ai, "actions/AdvancedControlActions.kt").readText()
-        val body = advanced.substringAfter("private class TypeTextAction").substringBefore("private class TypeIdAction")
+        val body = advanced.substringAfter("private class TypeTextAction").substringBefore("private class ScrollAction")
         assertTrue(!Regex("(?i)clipboard|paste|keyboard|ime").containsMatchIn(body.replace("TYPE_TEXT", "")))
     }
 
@@ -83,7 +83,7 @@ class PhoneSafetySourceGuardTest {
 
     @Test fun `open app can only reach allow-listed packages`() {
         val system = File(ai, "actions/SystemActions.kt").readText()
-        val open = system.substringAfter("private class OpenAppAction").substringBefore("private class LockScreenAction")
+        val open = system.substringAfter("private class OpenAppAction").substringBefore("private class AskUserAction")
         assertTrue(open.contains("AppPolicy.isAllowed"))
         assertTrue(!open.contains("getInstalledApplications"))
     }

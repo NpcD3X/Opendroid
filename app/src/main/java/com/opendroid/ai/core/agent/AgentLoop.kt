@@ -10,19 +10,16 @@ import com.opendroid.ai.core.llm.LLMResponse
 import com.opendroid.ai.core.llm.PromptBudget
 import com.opendroid.ai.core.llm.ProviderCatalog
 import com.opendroid.ai.core.llm.ResponseFormat
+import com.opendroid.ai.core.llm.buildChatRequest
 import com.opendroid.ai.core.llm.buildPlanningRequest
-import com.opendroid.ai.core.llm.prompts.PlanningPrompts
+import com.opendroid.ai.core.llm.prompts.AgentPrompts
 import com.opendroid.ai.core.memory.MemoryManager
 import com.opendroid.ai.core.memory.ExecutionHistoryPrivacy
-import com.opendroid.ai.data.models.AutoMode
 import com.opendroid.ai.data.models.ChatMessage
 import com.opendroid.ai.data.models.Plan
 import com.opendroid.ai.data.models.PlanStatus
 import com.opendroid.ai.data.models.PlanStep
 import com.opendroid.ai.data.models.StepStatus
-import com.opendroid.ai.data.models.effectiveGrantedActions
-import com.opendroid.ai.data.models.resolvedAutoMode
-import com.opendroid.ai.data.models.approvalSettings
 import com.opendroid.ai.data.models.selectedModelFor
 import com.opendroid.ai.data.repository.ConversationRepository
 import kotlinx.coroutines.CancellationException
@@ -354,15 +351,13 @@ interface ChatAgent {
     /** Carries on the plan a mid-plan error card paused. See [ChatErrorUiState.resumePlanId]. */
     fun resumePlan(planId: String, sessionId: String, context: Context)
     fun dismissChatError()
-    fun approveProposedPlan(context: Context, planId: String, grantActions: Set<String> = emptySet())
+    fun approveProposedPlan(context: Context, planId: String)
     fun rejectProposedPlan()
-    fun forgetSession(sessionId: String)
     fun cancelCurrentTask()
 }
 
 @Singleton
 class AgentLoop @Inject constructor(
-    private val intentClassifier: IntentClassifier,
     private val llmProviderFactory: LLMProviderFactory,
     private val planManager: PlanManager,
     private val actionDispatcher: ActionDispatcher,
@@ -370,7 +365,6 @@ class AgentLoop @Inject constructor(
     private val actionSequenceExecutor: ActionSequenceExecutor,
     private val memoryManager: MemoryManager,
     private val conversationRepository: ConversationRepository,
-    private val settingsRepository: com.opendroid.ai.data.repository.SettingsRepository,
     private val reEvalEngine: dagger.Lazy<ReEvaluationEngine>
 ) : ChatAgent {
     // SupervisorJob so one failed task can't cancel the scope for every later one, and
@@ -403,17 +397,6 @@ class AgentLoop @Inject constructor(
     // still-unwinding writes. Also published, so the UI can tell which chat a task belongs to.
     private val _activeTaskSessionId = MutableStateFlow<String?>(null)
     override val activeTaskSessionId: StateFlow<String?> = _activeTaskSessionId.asStateFlow()
-
-    // The last successfully executed action/params, scoped PER SESSION so a contextual
-    // follow-up (AliasResolver.resolveContextual - "turn it off", "stop it", ...) in one
-    // chat can only ever resolve against that same chat's own history, never leftover
-    // state from an unrelated conversation. Previously this was a pair of process-global
-    // @Volatile fields, which meant a device toggle executed in chat A would silently be
-    // replayed by a generic contextual phrase typed in chat B. Bundled into one data class
-    // per session (rather than two parallel maps) so an action and its params can never be
-    // read back mismatched.
-    private data class LastExecutedAction(val action: String, val params: Map<String, String>)
-    private val lastExecutedActionsBySession = java.util.concurrent.ConcurrentHashMap<String, LastExecutedAction>()
 
     // Session id the currently PlanProposed plan (if any) was proposed in, or null when
     // agentState isn't PlanProposed. planManager.currentPlan and agentState are both
@@ -584,22 +567,12 @@ class AgentLoop @Inject constructor(
                     resolveStaleProposedPlan(sessionId)
                 }
 
-                // Only capture the screen when the query actually asks about it.
-                // Attaching a screenshot to every request would silently send
-                // whatever is on screen (messages, banking apps, ...) to the LLM.
-                val screenshotBase64 = if (needsScreenContext(query)) {
-                    com.opendroid.ai.accessibility.OpenDroidAccessibilityService.getInstance()?.takeScreenshotAndEncode()
-                } else {
-                    null
-                }
-
                 // Save user message
                 val userMsg = ChatMessage(
                     id = UUID.randomUUID().toString(),
                     text = query,
                     sender = ChatMessage.Sender.USER,
-                    modelBadge = null,
-                    imageBase64 = screenshotBase64
+                    modelBadge = null
                 )
                 memoryManager.storeMessage(userMsg, sessionId)
                 conversationRepository.insertMessage(sessionId, userMsg)
@@ -702,123 +675,9 @@ class AgentLoop @Inject constructor(
                 _chatError.value = null
                 _agentState.value = AgentState.Thinking
 
-                // 0. Check if this is a complex, multi-step query
-                //    If so, skip ALL shortcuts and let the LLM planner handle it properly
-                val complexity = intentClassifier.classifyComplexity(query)
-                val isMultiStep = complexity != QueryComplexity.SIMPLE
-
-                // 1. Alias resolution — bypass LLM for simple, single-action commands ONLY
-                if (!isMultiStep) {
-                    val lastExecuted = lastExecutedActionsBySession[sessionId]
-                    val contextual = AliasResolver.resolveContextual(query, lastExecuted?.action, lastExecuted?.params)
-                    if (contextual != null) {
-                        executeAliasDirect(contextual, query, context, sessionId)
-                        return
-                    }
-
-                    val alias = AliasResolver.resolve(query)
-                    if (alias != null) {
-                        executeAliasDirect(alias, query, context, sessionId)
-                        return
-                    }
-
-                    // 1b. Alarm shortcut — bypass LLM for simple alarm requests ONLY
-                    if (AliasResolver.isAlarmRequest(query)) {
-                        val timeStr = AliasResolver.extractAlarmTime(query)
-                        if (timeStr != null) {
-                            val alarmHint = AliasResolver.ActionHint(
-                                "SET_ALARM",
-                                mapOf("time" to timeStr, "label" to "Alarm")
-                            )
-                            executeAliasDirect(alarmHint, query, context, sessionId)
-                            return
-                        }
-                    }
-
-                    // 1c. Timer shortcut — bypass LLM for simple timer requests ONLY
-                    if (AliasResolver.isTimerRequest(query)) {
-                        val durationSecs = AliasResolver.extractTimerDuration(query)
-                        if (durationSecs != null) {
-                            val timerHint = AliasResolver.ActionHint(
-                                "SET_TIMER",
-                                mapOf("duration" to durationSecs.toString(), "label" to "Timer")
-                            )
-                            executeAliasDirect(timerHint, query, context, sessionId)
-                            return
-                        }
-                    }
-
-                    // 1d. Read & Remember screen shortcut — bypass LLM for screen reading/saving
-                    if (AliasResolver.isReadAndRememberRequest(query)) {
-                        val topic = AliasResolver.extractTopicForReadAndRemember(query)
-                        val readAndRememberHint = AliasResolver.ActionHint(
-                            "READ_AND_REMEMBER_SCREEN",
-                            mapOf("topic" to topic, "save_as" to "note")
-                        )
-                        executeAliasDirect(readAndRememberHint, query, context, sessionId)
-                        return
-                    }
-
-                    // 1e. Recall memory shortcut — bypass LLM for querying saved notes/memory
-                    if (AliasResolver.isRecallMemoryRequest(query)) {
-                        val recallQuery = AliasResolver.extractRecallQuery(query)
-                        val recallHint = AliasResolver.ActionHint(
-                            "RECALL_MEMORY",
-                            mapOf("query" to recallQuery)
-                        )
-                        executeAliasDirect(recallHint, query, context, sessionId)
-                        return
-                    }
-                }
-
-                // 2. Intent Classification
-                val requiresAction = intentClassifier.requiresAction(query)
-                if (requiresAction) {
-                    generatePlan(userMsg, context, sessionId)
-                } else {
-                    executeSimpleQuery(userMsg, sessionId)
-                }
-    }
-
-    /**
-     * Execute an alias-resolved command directly, bypassing the LLM.
-     * Builds a single-step Plan and runs it through the normal plan execution pipeline.
-     */
-    private suspend fun executeAliasDirect(
-        alias: AliasResolver.ActionHint,
-        originalQuery: String,
-        context: Context,
-        sessionId: String
-    ) {
-        try {
-            val speechText = humanizePreSpeech(alias.action)
-            onSpeakCallback?.invoke(speechText)
-
-            // Save agent response
-            val replyMsg = ChatMessage(
-                id = UUID.randomUUID().toString(),
-                text = speechText,
-                sender = ChatMessage.Sender.AGENT,
-                modelBadge = "alias"
-            )
-            conversationRepository.insertMessage(sessionId, replyMsg)
-            memoryManager.storeMessage(replyMsg, sessionId)
-
-            // Build a single-step plan from the alias
-            val plan = buildSingleStepPlan(originalQuery, alias.action, alias.baseParams)
-
-            val validated = planManager.startNewPlan(plan, context, PlanStatus.PROPOSED)
-            val approval = settingsRepository.llmConfig.first().approvalSettings()
-            if (AutoApprovalPolicy.shouldAutoApprove(approval.mode, approval.grantedActions, validated, originalQuery)) {
-                executePlanLoop(validated, context, sessionId, autoApproved = true)
-            } else {
-                proposePlan(validated, sessionId)
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            _agentState.value = AgentState.Error("Alias execution failed: ${e.localizedMessage}")
-        }
+                // Every request goes to the planner. There are no keyword shortcuts that skip
+                // the plan, so every device action goes through the approval gate.
+                generatePlan(userMsg, context, sessionId)
     }
 
     override fun dismissChatError() {
@@ -840,9 +699,7 @@ class AgentLoop @Inject constructor(
             _agentState.value = AgentState.Idle
             return
         }
-        // autoApproved = true: a MODIFY from here re-checks the whole remainder against
-        // the allowlist, since how the plan was first approved is not known any more.
-        executePlanLoop(plan, context, sessionId, autoApproved = true)
+        executePlanLoop(plan, context, sessionId)
     }
 
     private fun publishChatError(error: ChatErrorUiState) {
@@ -855,36 +712,11 @@ class AgentLoop @Inject constructor(
         val requestId = userMsg.id
         try {
             val provider = llmProviderFactory.getActiveProvider()
-            val relevantContext = memoryManager.getRelevantContext(userMsg.text)
-            val autoModeLabel = settingsRepository.llmConfig.first().approvalSettings().mode.name
-
-            val systemPrompt = """
-                You are OpenDroid, a friendly and helpful Android AI assistant.
-                Talk like a real person — warm, casual, and natural. Avoid sounding robotic.
-                Keep your answers short and to the point, but feel free to be friendly.
-                
-                You can control this Android device: open apps, set alarms, toggle WiFi/Bluetooth/flashlight, send messages, make calls, and more. If someone asks you to do something, just do it or let them know you can help.
-                
-                Never dump raw error messages or technical details. If something goes wrong, say it simply and suggest what to do next.
-
-                Plan auto-approval mode is currently: $autoModeLabel (OFF = every plan needs manual approval, AUTO = allowlisted plans run automatically, YOLO = plans run automatically except destructive actions, which still need confirmation). You cannot change this mode; the user changes it in Settings or via the chat mode chip.
-                
-                Context about user and device state:
-                $relevantContext
-            """.trimIndent()
-
             val lastMsgs = conversationRepository.getLastMessages(sessionId, 10).map { msg ->
-                val withImage = if (msg.id == userMsg.id) {
-                    msg.copy(imageBase64 = userMsg.imageBase64)
+                if (incompleteMessageIds.contains(msg.id) && msg.sender == ChatMessage.Sender.AGENT) {
+                    msg.copy(text = "[incomplete assistant reply]\n${msg.text}")
                 } else {
                     msg
-                }
-                if (incompleteMessageIds.contains(withImage.id) &&
-                    withImage.sender == ChatMessage.Sender.AGENT
-                ) {
-                    withImage.copy(text = "[incomplete assistant reply]\n${withImage.text}")
-                } else {
-                    withImage
                 }
             }
 
@@ -900,13 +732,7 @@ class AgentLoop @Inject constructor(
 
             try {
                 provider.streamComplete(
-                    LLMRequest(
-                        systemPrompt = systemPrompt,
-                        messages = lastMsgs,
-                        temperature = 0.5f,
-                        maxTokens = 500,
-                        responseFormat = ResponseFormat.TEXT
-                    )
+                    buildChatRequest(lastMsgs)
                 ).collect { chunk ->
                     if (chunk.isEmpty()) return@collect
                     currentReplyText += chunk
@@ -986,94 +812,23 @@ class AgentLoop @Inject constructor(
     private suspend fun generatePlan(userMsg: ChatMessage, context: Context, sessionId: String) {
         try {
             val provider = llmProviderFactory.getActiveProvider()
-            val relevantContext = memoryManager.getRelevantContext(userMsg.text)
-            val isOnDevice = false // on-device models were removed
+            val response = provider.complete(buildPlanningRequest(userMsg))
+            val plan = parsePlanFromLlmResponse(response.content, userMsg.text)
 
-            val config = settingsRepository.llmConfig.first()
-            val maxTokensForPlan = 1500
-            val plan = if (config.multiAgentModeEnabled) {
-                kotlinx.coroutines.coroutineScope {
-                    val plannerDeferred = async(Dispatchers.Default) {
-                        provider.complete(
-                            buildPlanningRequest(
-                                userMsg = userMsg,
-                                relevantContext = relevantContext,
-                                isOnDevice = isOnDevice,
-                                temperature = 0.2f,
-                                maxTokens = 1500
-                            )
-                        )
-                    }
-
-                    val criticDeferred = async(Dispatchers.Default) {
-                        provider.complete(
-                            LLMRequest(
-                                systemPrompt = PlanningPrompts.CRITIC_SYSTEM_PROMPT,
-                                messages = listOf(userMsg),
-                                temperature = 0.2f,
-                                maxTokens = 1000,
-                                responseFormat = ResponseFormat.TEXT
-                            )
-                        )
-                    }
-
-                    val plannerResponse = plannerDeferred.await()
-                    val criticResponse = criticDeferred.await()
-
-
-                    val mergePrompt = """
-                        ${PlanningPrompts.MERGE_SYSTEM_PROMPT}
-                        
-                        User Goal: ${userMsg.text}
-                        Initial Plan: ${plannerResponse.content}
-                        Critic Safety & Edge Case Report: ${criticResponse.content}
-                    """.trimIndent()
-
-                    val mergeResponse = provider.complete(
-                        LLMRequest(
-                            systemPrompt = mergePrompt,
-                            messages = listOf(
-                                ChatMessage(
-                                    id = UUID.randomUUID().toString(),
-                                    text = "Merge the plan and critique into the final JSON plan.",
-                                    sender = ChatMessage.Sender.USER,
-                                    imageBase64 = userMsg.imageBase64
-                                )
-                            ),
-                            temperature = 0.1f,
-                            maxTokens = 1500,
-                            responseFormat = ResponseFormat.JSON
-                        )
-                    )
-
-                    parsePlanFromLlmResponse(mergeResponse.content, userMsg.text)
+            // A plan that only talks (CHAT steps) does nothing on the phone, so it is shown as a
+            // reply rather than sent through the approval gate.
+            if (plan.steps.isNotEmpty() && plan.steps.all { it.action.equals("CHAT", ignoreCase = true) }) {
+                val reply = plan.steps.joinToString("\n") { it.params["response"].orEmpty() }.trim()
+                if (reply.isNotEmpty()) {
+                    speakAndSaveMessage(reply, sessionId, badge = "Reply")
+                    return
                 }
-            } else {
-                val response = provider.complete(
-                    buildPlanningRequest(
-                        userMsg = userMsg,
-                        relevantContext = relevantContext,
-                        isOnDevice = isOnDevice,
-                        temperature = 0.1f,
-                        maxTokens = maxTokensForPlan
-                    )
-                )
-                parsePlanFromLlmResponse(response.content, userMsg.text)
             }
 
             // The validated copy is what runs, so it is what gets approved and shown:
             // validation can add steps the model's own goal and count don't mention.
             val validated = planManager.startNewPlan(plan, context, PlanStatus.PROPOSED)
-            // Re-read after LLM work: user may have flipped mode or revoked grants
-            // while planning was in flight; stale pre-LLM config must not auto-run.
-            val liveConfig = settingsRepository.llmConfig.first()
-            val approval = liveConfig.approvalSettings()
-            if (AutoApprovalPolicy.shouldAutoApprove(approval.mode, approval.grantedActions, validated, userMsg.text)) {
-                recordAutoApprovedTrace(validated, approval.mode, sessionId)
-                executePlanLoop(validated, context, sessionId, autoApproved = true)
-            } else {
-                proposePlan(validated, sessionId)
-            }
+            proposePlan(validated, sessionId)
         } catch (e: CancellationException) {
             throw e
         } catch (e: LLMException) {
@@ -1086,24 +841,16 @@ class AgentLoop @Inject constructor(
                 )
             )
         } catch (e: Exception) {
-            fallbackOrError(userMsg, context, e, sessionId)
+            fallbackOrError(userMsg, e, sessionId)
         }
     }
 
     /**
-     * Non-LLM planning failures may still degrade to alias/simple chat. Typed
+     * Non-LLM planning failures (for example a reply that is not a plan) degrade to a words-only answer. Typed
      * [LLMException]s are handled above and must never fall through here.
      */
-    private suspend fun fallbackOrError(userMsg: ChatMessage, context: Context, cause: Throwable, sessionId: String) {
+    private suspend fun fallbackOrError(userMsg: ChatMessage, cause: Throwable, sessionId: String) {
         android.util.Log.e("AgentLoop", "Plan generation failed: ${cause.localizedMessage}", cause)
-
-        val lastExecuted = lastExecutedActionsBySession[sessionId]
-        val alias = AliasResolver.resolve(userMsg.text)
-            ?: AliasResolver.resolveContextual(userMsg.text, lastExecuted?.action, lastExecuted?.params)
-        if (alias != null) {
-            executeAliasDirect(alias, userMsg.text, context, sessionId)
-            return
-        }
 
         try {
             memoryManager.logTaskExecution(
@@ -1132,7 +879,7 @@ class AgentLoop @Inject constructor(
      * approval - a spoken "yes" landing after Stop, say - returns before anything
      * happens: no job cancelled, no grant persisted, no step run.
      */
-    override fun approveProposedPlan(context: Context, planId: String, grantActions: Set<String>) {
+    override fun approveProposedPlan(context: Context, planId: String) {
         if (!claimProposedPlan(_agentState, planId)) return
         currentJob?.cancel()
         val job = scope.launch {
@@ -1145,32 +892,19 @@ class AgentLoop @Inject constructor(
                     }
                 }
             ) {
-                runApproved(context, planId, grantActions)
+                runApproved(context, planId)
             }
         }
         currentJob = job
     }
 
-    private suspend fun runApproved(context: Context, planId: String, grantActions: Set<String>) {
+    private suspend fun runApproved(context: Context, planId: String) {
         queryMutex.withLock {
             val plan = planManager.currentPlan.value
             if (plan == null || !isAwaitingApproval(plan, planId)) {
                 _proposedPlanSessionId.value = null
                 _agentState.compareAndSet(AgentState.Thinking, AgentState.Idle)
                 return@withLock
-            }
-            // "Always allow" checkboxes from the approval modal: persist BEFORE
-            // executing so a crash mid-plan can't lose an explicit user grant.
-            // Filter through isGrantable - neverAutoApprove actions can never
-            // enter the allowlist no matter what the UI sends.
-            val toGrant = grantActions.filter { AutoApprovalPolicy.isGrantable(it) }
-            if (toGrant.isNotEmpty()) {
-                val grantedAt = System.currentTimeMillis()
-                settingsRepository.updateConfig { current ->
-                    current.copy(
-                        grantedActions = current.effectiveGrantedActions() + toGrant.associateWith { grantedAt }
-                    )
-                }
             }
             // Approving a proposed plan starts a new task in its own right (the plan may
             // have been proposed in an earlier, now-idle turn), so pin its session here too -
@@ -1189,18 +923,6 @@ class AgentLoop @Inject constructor(
         _proposedPlanSessionId.value = null
         planManager.clearPlan()
         _agentState.value = AgentState.Idle
-    }
-
-    /**
-     * Forgets a session's contextual follow-up state (see
-     * [lastExecutedActionsBySession]). Call this once a session is gone for good
-     * (ChatViewModel.deleteChat -> ConversationRepository.deleteSession) so its
-     * entry doesn't sit in the map forever - a deleted chat can never come back
-     * to ask "turn it off" against whatever it last did. Harmless no-op if the
-     * session never executed an action, or is already gone.
-     */
-    override fun forgetSession(sessionId: String) {
-        lastExecutedActionsBySession.remove(sessionId)
     }
 
     /**
@@ -1323,7 +1045,7 @@ class AgentLoop @Inject constructor(
         _agentState.value = AgentState.PlanProposed(plan)
     }
 
-    private suspend fun executePlanLoop(plan: Plan, context: Context, sessionId: String, autoApproved: Boolean = false) {
+    private suspend fun executePlanLoop(plan: Plan, context: Context, sessionId: String) {
         actionGuard.beginTask()
         planManager.updatePlanStatus(PlanStatus.RUNNING)
         var currentPlanState = planManager.currentPlan.value ?: return
@@ -1412,10 +1134,6 @@ class AgentLoop @Inject constructor(
             }
 
             if (actionResult.success) {
-                lastExecutedActionsBySession[sessionId] = LastExecutedAction(
-                    stepToExecute.action,
-                    PlanPrivacy.redactParams(stepToExecute.action, resolvedParams)
-                )
                 planManager.updateStepStatus(
                     stepToExecute.stepId,
                     StepStatus.COMPLETED,
@@ -1464,69 +1182,16 @@ class AgentLoop @Inject constructor(
                 cancelDeclinedPlan(stepToExecute, actionResult, currentPlanState.planId, sessionId)
                 return
             } else if (actionResult is ActionResult.UnknownAction) {
+                // The model asked for something that does not exist here. That is never
+                // repaired by asking the model again: the plan stops.
                 planManager.updateStepStatus(
                     stepToExecute.stepId,
                     StepStatus.FAILED,
                     error = actionResult.error ?: "Action execution failed."
                 )
-
-                // Update current state of plan to include the failed step status
-                currentPlanState = planManager.currentPlan.value ?: break
-
-                // Trigger learning extraction
-                reEvalEngine.get().extractLearning(stepToExecute.action, currentPlanState.goal)
-
-                // Trigger silent replanning
-                val completed = currentPlanState.steps.filter { it.status == StepStatus.COMPLETED }
-                val remaining = currentPlanState.steps.filter { it.status == StepStatus.PENDING }
-
-                val replan = try {
-                    reEvalEngine.get().replanAfterUnknownAction(
-                        originalGoal = currentPlanState.goal,
-                        failedStep = stepToExecute,
-                        completedSteps = completed,
-                        remainingSteps = remaining,
-                        planId = currentPlanState.planId
-                    )
-                } catch (e: LLMException) {
-                    pauseForRetry(currentPlanState.planId, sessionId, e)
-                    return
-                }
-
-                if (replan.speech.isNotEmpty()) {
-                    onSpeakCallback?.invoke(replan.speech)
-                }
-
-                when (replan.decision.uppercase()) {
-                    "ABANDON" -> {
-                        planManager.updatePlanStatus(PlanStatus.FAILED)
-                        speakAndSaveSummary(currentPlanState, false, sessionId)
-                        return
-                    }
-                    "MODIFY" -> {
-                        if (replan.updatedPlan != null &&
-                            parkedForApproval(
-                                currentPlanState,
-                                replan.updatedPlan,
-                                context,
-                                sessionId,
-                                autoApproved,
-                                repairing = stepToExecute.stepId
-                            )
-                        ) {
-                            return
-                        }
-                    }
-                    else -> {
-                        planManager.updatePlanStatus(PlanStatus.FAILED)
-                        speakAndSaveSummary(currentPlanState, false, sessionId)
-                        return
-                    }
-                }
-
-                // Refresh current state of plan and continue
-                currentPlanState = planManager.currentPlan.value ?: break
-                continue
+                planManager.updatePlanStatus(PlanStatus.FAILED)
+                speakAndSaveSummary(planManager.currentPlan.value ?: currentPlanState, false, sessionId)
+                return
             } else {
                 // Try fallback action
                 if (actionSequenceExecutor.shouldAttemptFallback(actionResult, stepToExecute)) {
@@ -1617,7 +1282,7 @@ class AgentLoop @Inject constructor(
                 }
                 PlanContinuation.Modify -> {
                     if (reEval.updatedPlan != null &&
-                        parkedForApproval(currentPlanState, reEval.updatedPlan, context, sessionId, autoApproved)
+                        parkedForApproval(currentPlanState, reEval.updatedPlan, context, sessionId)
                     ) {
                         return
                     }
@@ -1666,7 +1331,7 @@ class AgentLoop @Inject constructor(
 
     /**
      * Asks the user to approve one action before it runs. Returns null when they said yes
-     * (or the action only talks to them), otherwise the refusal. Nothing is auto-approved:
+     * (or the action only talks to them), otherwise the refusal. Every action is confirmed by the user:
      * there is no setting that skips this question.
      */
     private suspend fun confirmEveryAction(
@@ -1715,13 +1380,11 @@ class AgentLoop @Inject constructor(
         asked: Plan,
         updated: Plan,
         context: Context,
-        sessionId: String,
-        autoApproved: Boolean,
-        repairing: String? = null
+        sessionId: String
     ): Boolean {
         var revisionLost = false
         val rewrite = planManager.rewriteSteps(asked.planId, PlanStatus.PROPOSED, context) { live ->
-            val merge = PlanModification.merge(live, updated.steps, asked.steps, repairing)
+            val merge = PlanModification.merge(live, updated.steps, asked.steps)
             if (merge.rejected.isNotEmpty()) {
                 android.util.Log.w("AgentLoop", "Re-evaluation named unknown actions: ${merge.rejected.map { it.action }}")
             }
@@ -1733,36 +1396,14 @@ class AgentLoop @Inject constructor(
             speakAndSaveSummary(rewrite.after, false, sessionId)
             return true
         }
-        // Re-read after LLM work: the user may have flipped mode or revoked grants.
-        val approval = settingsRepository.llmConfig.first().approvalSettings()
-        if (PlanModification.requiresApproval(
-                approval.mode,
-                approval.grantedActions,
-                rewrite.before.steps,
-                rewrite.after,
-                autoApproved
-            )) {
+        // Whatever the model changed goes back to the user. Every step is approved by hand anyway,
+        // so the only question is whether to show the plan again before going on.
+        if (PlanModification.hasUnapprovedChange(rewrite.before.steps, rewrite.after.steps.filter { it.status == StepStatus.PENDING })) {
             proposePlan(rewrite.after, sessionId)
             return true
         }
         planManager.updatePlanStatus(PlanStatus.RUNNING)
         return false
-    }
-
-    /**
-     * True only when the user's query refers to what is currently on screen,
-     * so a screenshot is genuinely needed as context.
-     */
-    private fun needsScreenContext(query: String): Boolean {
-        val lower = query.lowercase()
-        val screenPhrases = listOf(
-            "screen", "screenshot", "looking at", "this page", "this app",
-            "what am i", "what's this", "what is this", "read this",
-            "displayed", "showing", "what do you see", "remember this",
-            "save this", "save meeting details", "save the meeting", "important information",
-            "save to notes", "add to notes", "add this to my notes", "read and remember"
-        )
-        return screenPhrases.any { lower.contains(it) }
     }
 
     private data class NeedsInputRetry(
@@ -1862,34 +1503,16 @@ class AgentLoop @Inject constructor(
         onSpeakCallback?.invoke(pending.message)
     }
 
-    /**
-     * Auto-approved plans never show the approval modal, so leave a badged
-     * trace message in the chat instead - the audit trail the spec requires.
-     * Speech leads with "Running:" so a hands-free user knows no approval
-     * prompt is coming.
-     */
-    private suspend fun recordAutoApprovedTrace(plan: Plan, mode: AutoMode, sessionId: String) {
-        val badge = if (mode == AutoMode.YOLO) "YOLO" else "Auto-approved"
-        val stepLines = plan.steps.joinToString("\n") { "• ${it.description}" }
-        val traceMsg = ChatMessage(
-            id = UUID.randomUUID().toString(),
-            text = "Running: ${plan.goal} (${plan.steps.size} steps)\n$stepLines",
-            sender = ChatMessage.Sender.AGENT,
-            modelBadge = badge
-        )
-        conversationRepository.insertMessage(sessionId, traceMsg)
-        memoryManager.storeMessage(traceMsg, sessionId)
-        onSpeakCallback?.invoke("Running: ${plan.goal}")
-    }
-
     private suspend fun speakAndSaveSummary(
         plan: Plan,
         isSuccess: Boolean,
         sessionId: String,
         preferredError: String? = null
     ) {
+        var fromPage = false
         val summaryText = if (isSuccess) {
-            // Build a natural, human-sounding summary from step results
+            // Step results are text read from the screen, so a summary that repeats them is
+            // marked as page text and is fenced whenever it is shown to the model again.
             val stepSummaries = plan.steps
                 .filter { it.status == StepStatus.COMPLETED && !it.result.isNullOrBlank() }
                 .mapNotNull { step ->
@@ -1900,6 +1523,7 @@ class AgentLoop @Inject constructor(
                     }
                 }
             if (stepSummaries.isNotEmpty()) {
+                fromPage = true
                 stepSummaries.joinToString(". ")
             } else {
                 humanizeGoalDone(plan.goal)
@@ -1911,25 +1535,26 @@ class AgentLoop @Inject constructor(
                 android.util.Log.e("AgentLoop",
                     "Step '${step.action}' failed: ${step.error ?: "unknown"}")
             }
-            
+
             // Check if any failed step has a user-friendly error message
             // (e.g. "I've opened the chat... please tap send")
             val userFacingError = selectUserFacingFailure(preferredError, failedSteps.map { it.error })
-            
+
             userFacingError ?: humanizeFailure(plan.goal)
         }
 
-        speakAndSaveMessage(summaryText, sessionId)
+        speakAndSaveMessage(summaryText, sessionId, badge = if (fromPage) "Page text" else "System")
     }
 
-    private suspend fun speakAndSaveMessage(summaryText: String, sessionId: String) {
+    private suspend fun speakAndSaveMessage(summaryText: String, sessionId: String, badge: String = "System") {
         val assistantMsg = ChatMessage(
             id = UUID.randomUUID().toString(),
             text = summaryText,
             sender = ChatMessage.Sender.AGENT,
-            modelBadge = "System"
+            modelBadge = badge
         )
-        memoryManager.storeMessage(assistantMsg, sessionId)
+        // Page text is not copied into long-term memory.
+        if (badge != "Page text") memoryManager.storeMessage(assistantMsg, sessionId)
         conversationRepository.insertMessage(sessionId, assistantMsg)
 
         _agentState.value = AgentState.Speaking(summaryText)
@@ -1965,39 +1590,6 @@ class AgentLoop @Inject constructor(
 
             else ->
                 "Something didn't work out. Mind trying again?"
-        }
-    }
-
-    /**
-     * Generate a natural pre-execution speech line based on the action.
-     */
-    private fun humanizePreSpeech(action: String): String {
-        return when (action) {
-            "TOGGLE_FLASHLIGHT" -> "Got it, toggling your flashlight."
-            "SET_ALARM" -> "Sure, setting that alarm for you."
-            "SET_TIMER" -> "Alright, starting a timer."
-            "TAKE_SCREENSHOT" -> "Taking a screenshot now."
-            "LOCK_SCREEN" -> "Locking your screen."
-            "TOGGLE_WIFI" -> "Alright, switching your WiFi."
-            "TOGGLE_BLUETOOTH" -> "On it, toggling Bluetooth."
-            "TOGGLE_DND" -> "Got it, changing Do Not Disturb."
-            "TOGGLE_HOTSPOT" -> "Sure, toggling your hotspot."
-            "TOGGLE_MOBILE_DATA" -> "Alright, switching mobile data."
-            "SET_VOLUME" -> "Got it, adjusting the volume."
-            "SET_BRIGHTNESS" -> "Sure, adjusting brightness."
-            "OPEN_APP" -> "Opening that for you."
-            "ANALYZE_SCREENSHOT" -> "Let me take a look at your screen."
-            "READ_AND_REMEMBER_SCREEN" -> "Reading your screen and saving the important details."
-            "READ_NOTES" -> "Let me look up your notes."
-            "RECALL_MEMORY" -> "Searching your saved memories."
-            "ADD_NOTE" -> "Saving that note for you."
-            "SET_RINGER_MODE" -> "Changing your ringer mode."
-            "PLAY_MUSIC" -> "Let me play that for you."
-            "MAKE_CALL" -> "Calling now."
-            else -> {
-                val readable = action.lowercase().replace("_", " ")
-                "On it! Let me $readable."
-            }
         }
     }
 

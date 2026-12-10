@@ -1,6 +1,5 @@
 package com.opendroid.ai.ui.viewmodel
 
-import com.opendroid.ai.data.models.AutoMode
 import com.opendroid.ai.data.models.LLMConfig
 import com.opendroid.ai.data.repository.ProviderCredentialPersistenceState
 import java.io.IOException
@@ -19,20 +18,19 @@ class OptimisticConfigSaverTest {
 
     @Test
     fun `failed save puts the optimistic value back to the stored one`() = runBlocking {
-        val ui = MutableStateFlow(LLMConfig(autoMode = AutoMode.OFF))
+        val ui = MutableStateFlow(LLMConfig(isDarkMode = true))
         val saver = OptimisticConfigSaver(
             uiConfig = ui,
             persist = { ProviderCredentialPersistenceState.StorageUnavailable },
-            readStored = { LLMConfig(autoMode = AutoMode.YOLO, autoConfirmPlans = true) }
+            readStored = { LLMConfig(isDarkMode = false) }
         )
 
         val saved = saver.save(
-            revert = { stored -> copy(autoMode = stored.autoMode, autoConfirmPlans = stored.autoConfirmPlans) }
-        ) { it.copy(autoMode = AutoMode.OFF) }
+            revert = { stored -> copy(isDarkMode = stored.isDarkMode) }
+        ) { it.copy(isDarkMode = true) }
 
         assertFalse(saved)
-        assertEquals(AutoMode.YOLO, ui.value.autoMode)
-        assertTrue(ui.value.autoConfirmPlans)
+        assertEquals(false, ui.value.isDarkMode)
     }
 
     @Test
@@ -52,46 +50,45 @@ class OptimisticConfigSaverTest {
 
     @Test
     fun `failed save does not revert fields a newer edit changed while it was failing`() = runBlocking {
-        val ui = MutableStateFlow(LLMConfig(autoMode = AutoMode.OFF, autoConfirmPlans = false))
+        val ui = MutableStateFlow(LLMConfig(isDarkMode = true))
         val saver = OptimisticConfigSaver(
             uiConfig = ui,
             persist = { ProviderCredentialPersistenceState.StorageUnavailable },
             readStored = {
                 // A newer edit (and its successful save) lands while this failed save reads the store.
-                ui.value = ui.value.copy(autoMode = AutoMode.YOLO, autoConfirmPlans = true)
-                LLMConfig(autoMode = AutoMode.OFF, autoConfirmPlans = false)
+                ui.value = ui.value.copy(isDarkMode = false)
+                LLMConfig(isDarkMode = true)
             }
         )
 
         val saved = saver.save(
-            revert = { stored -> copy(autoMode = stored.autoMode, autoConfirmPlans = stored.autoConfirmPlans) }
-        ) { it.copy(autoMode = AutoMode.OFF) }
+            revert = { stored -> copy(isDarkMode = stored.isDarkMode) }
+        ) { it.copy(isDarkMode = true) }
 
         assertFalse(saved)
-        assertEquals(AutoMode.YOLO, ui.value.autoMode)
-        assertTrue(ui.value.autoConfirmPlans)
+        assertEquals(false, ui.value.isDarkMode)
     }
 
     @Test
     fun `successful save keeps the optimistic value without reading the store`() = runBlocking {
-        val ui = MutableStateFlow(LLMConfig(autoMode = AutoMode.OFF))
+        val ui = MutableStateFlow(LLMConfig(isDarkMode = true))
         var applied: LLMConfig? = null
         val saver = OptimisticConfigSaver(
             uiConfig = ui,
             persist = { update ->
-                applied = update(LLMConfig(autoMode = AutoMode.YOLO))
+                applied = update(LLMConfig(isDarkMode = false))
                 ProviderCredentialPersistenceState.Ready
             },
             readStored = { throw AssertionError("store must not be re-read after a successful save") }
         )
 
         val saved = saver.save(
-            revert = { stored -> copy(autoMode = stored.autoMode) }
-        ) { it.copy(autoMode = AutoMode.OFF) }
+            revert = { stored -> copy(isDarkMode = stored.isDarkMode) }
+        ) { it.copy(isDarkMode = true) }
 
         assertTrue(saved)
-        assertEquals(AutoMode.OFF, applied?.autoMode)
-        assertEquals(AutoMode.OFF, ui.value.autoMode)
+        assertEquals(true, applied?.isDarkMode)
+        assertEquals(true, ui.value.isDarkMode)
     }
 
     @Test
@@ -122,7 +119,7 @@ class OptimisticConfigSaverTest {
 
     @Test
     fun `unreadable store after a failed save reports failure without throwing`() = runBlocking {
-        val ui = MutableStateFlow(LLMConfig(autoMode = AutoMode.OFF))
+        val ui = MutableStateFlow(LLMConfig(isDarkMode = true))
         val saver = OptimisticConfigSaver(
             uiConfig = ui,
             persist = { ProviderCredentialPersistenceState.StorageUnavailable },
@@ -130,8 +127,8 @@ class OptimisticConfigSaverTest {
         )
 
         val saved = saver.save(
-            revert = { stored -> copy(autoMode = stored.autoMode) }
-        ) { it.copy(autoMode = AutoMode.OFF) }
+            revert = { stored -> copy(isDarkMode = stored.isDarkMode) }
+        ) { it.copy(isDarkMode = true) }
 
         assertFalse(saved)
     }

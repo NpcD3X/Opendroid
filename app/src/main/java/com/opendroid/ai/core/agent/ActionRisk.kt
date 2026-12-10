@@ -2,7 +2,7 @@ package com.opendroid.ai.core.agent
 
 /**
  * Risk used when selecting an inference provider. This is intentionally
- * separate from [ActionDefinition.neverAutoApprove]: approval controls whether
+ * separate from approval: approval controls whether
  * a known plan may execute, while risk controls whether its planner may be
  * transparently moved to another provider.
  */
@@ -17,7 +17,6 @@ enum class ActionRisk(val severity: Int) {
 
 object ActionRiskPolicy {
     fun forDefinition(definition: ActionDefinition): ActionRisk = when {
-        definition.neverAutoApprove -> ActionRisk.IRREVERSIBLE
         definition.risk != ActionRisk.UNSPECIFIED -> definition.risk
         definition.category == ActionCategory.ADVANCED -> ActionRisk.ADVANCED_CONTROL
         definition.category in setOf(

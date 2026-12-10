@@ -1,6 +1,5 @@
 package com.opendroid.ai.core.llm
 
-import com.opendroid.ai.core.llm.prompts.PlanningPrompts
 import com.opendroid.ai.data.models.ChatMessage
 import java.util.regex.Pattern
 import org.junit.Assert.assertEquals
@@ -222,27 +221,6 @@ class PromptBudgetTest {
         val prompt = fittedPrompt(HEADER, history)
         assertTrue("Expected history to be pruned", prompt.length < history.sumOf { it.text.length })
         assertNotNull("guard rejected a fitted prompt", PromptBudget.outputBudget(prompt, 1280, 512))
-    }
-
-    @Test
-    fun `the on-device planning prompt keeps its context and an English request on Qwen`() {
-        // AgentLoop.generatePlan appends up to 250 chars of context to this prompt.
-        val context = PLANNING_CONTEXT.take(250)
-        val systemPrompt = "${PlanningPrompts.buildOnDevicePlanningPrompt()}\n\nContext:\n$context"
-        assertEquals(systemPrompt, PromptBudget.trimSystemPrompt(systemPrompt, 1280))
-
-        val header = "System Instructions:\n$systemPrompt\n\n"
-        val fitted = PromptBudget.fitMessagesToBudget(
-            messages = listOf(message("1", ENGLISH)),
-            contextWindow = 1280,
-            reservedOutputTokens = 512,
-            overheadTokens = PromptBudget.estimateTokens(header)
-        )
-        assertEquals(ENGLISH, fitted.single().text)
-        assertNotNull(
-            "guard rejected the planning prompt",
-            PromptBudget.outputBudget(fittedPrompt(header, fitted), 1280, 512)
-        )
     }
 
     @Test

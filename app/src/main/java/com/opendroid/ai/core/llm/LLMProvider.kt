@@ -5,51 +5,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 
-@Serializable
-data class ToolDefinition(
-    val name: String,
-    val description: String,
-    val parameters: String // JSON Schema string representing parameters
-)
-
-@Serializable
-sealed class StreamChunk {
-    @Serializable
-    data class Content(val text: String) : StreamChunk()
-    @Serializable
-    data class ToolCall(val name: String, val arguments: String) : StreamChunk()
-}
-
-interface AIProvider {
-    suspend fun generate(
-        messages: List<ChatMessage>,
-        tools: List<ToolDefinition> = emptyList()
-    ): Flow<StreamChunk>
-}
-
-interface LLMProvider : AIProvider {
+interface LLMProvider {
     val name: String
     val availableModels: List<String>
     suspend fun complete(request: LLMRequest): LLMResponse
     fun streamComplete(request: LLMRequest): Flow<String>
     suspend fun isAvailable(): Boolean
-
-    override suspend fun generate(
-        messages: List<ChatMessage>,
-        tools: List<ToolDefinition>
-    ): Flow<StreamChunk> {
-        val systemPrompt = "You are an autonomous AI agent for Android."
-        val request = LLMRequest(
-            systemPrompt = systemPrompt,
-            messages = messages,
-            tools = tools.map { Tool(it.name, it.description, it.parameters) }
-        )
-        return kotlinx.coroutines.flow.flow {
-            streamComplete(request).collect { text ->
-                emit(StreamChunk.Content(text))
-            }
-        }
-    }
 }
 
 /**
@@ -75,17 +36,7 @@ data class LLMRequest(
     val temperature: Float = 0.7f,
     val maxTokens: Int = 2000,
     val responseFormat: ResponseFormat = ResponseFormat.JSON,
-    val tools: List<Tool>? = null,
     val retryPolicy: RetryPolicy = RetryPolicy.DEFAULT,
-    /**
-     * Marks the request for [PlanningRequestRewriter]. Only [buildPlanningRequest] sets it; prompt
-     * text never decides this, because prompts can embed text written by third parties.
-     */
-    @Transient
-    val purpose: RequestPurpose = RequestPurpose.GENERAL,
-    /** What a [RequestPurpose.PLANNING] request hands the rewriter as its memory context. */
-    @Transient
-    val memoryContext: String = "",
     @Transient
     val providerConfig: ProviderRequestConfig? = null
 )
@@ -94,22 +45,10 @@ enum class ResponseFormat {
     JSON, TEXT
 }
 
-enum class RequestPurpose {
-    GENERAL,
-    PLANNING
-}
-
 enum class RetryPolicy {
     DEFAULT,
     NONE
 }
-
-@Serializable
-data class Tool(
-    val name: String,
-    val description: String,
-    val parameters: String // JSON Schema string representing parameters
-)
 
 @Serializable
 data class LLMResponse(
@@ -125,24 +64,8 @@ fun List<ChatMessage>.toOpenAIMessages(systemPrompt: String): List<Map<String, A
     messagesList.add(mapOf("role" to "system", "content" to systemPrompt))
     this.forEach { msg ->
         val role = if (msg.sender == ChatMessage.Sender.USER) "user" else "assistant"
-        if (msg.imageBase64 != null && role == "user") {
-            messagesList.add(
-                mapOf(
-                    "role" to role,
-                    "content" to listOf(
-                        mapOf("type" to "text", "text" to msg.text),
-                        mapOf(
-                            "type" to "image_url",
-                            "image_url" to mapOf(
-                                "url" to "data:image/jpeg;base64,${msg.imageBase64}"
-                            )
-                        )
-                    )
-                )
-            )
-        } else {
-            messagesList.add(mapOf("role" to role, "content" to msg.text))
-        }
+        // Images are never sent: the message text is all that leaves the phone.
+        messagesList.add(mapOf("role" to role, "content" to msg.text))
     }
     return messagesList
 }

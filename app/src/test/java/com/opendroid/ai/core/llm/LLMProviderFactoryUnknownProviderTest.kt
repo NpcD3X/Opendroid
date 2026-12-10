@@ -1,12 +1,8 @@
 package com.opendroid.ai.core.llm
 
-import android.content.ContextWrapper
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
-import com.opendroid.ai.actions.ActionDispatcher
 import com.opendroid.ai.core.agent.ChatErrorPrimaryAction
 import com.opendroid.ai.core.agent.ChatErrorUiState
-import com.opendroid.ai.core.agent.DeviceStateProvider
-import com.opendroid.ai.core.agent.IntentClassifier
 import com.opendroid.ai.core.agent.guidance
 import com.opendroid.ai.core.agent.primaryAction
 import com.opendroid.ai.core.agent.title
@@ -137,16 +133,12 @@ class LLMProviderFactoryUnknownProviderTest {
                 openRouterRequests++
                 throw AssertionError("OpenRouter must not be used for an unknown provider")
             },
-            settingsRepository = settings,
-            actionDispatcher = dagger.Lazy<ActionDispatcher> { throw AssertionError("unused") },
-            intentClassifier = dagger.Lazy<IntentClassifier> { throw AssertionError("unused") },
-            // Only used to rewrite planning prompts, which this test never sends.
-            deviceStateProvider = DeviceStateProvider(ContextWrapper(null))
+            settingsRepository = settings
         )
     }
 
     private fun request() = LLMRequest(
-        systemPrompt = "constant",
+        systemPrompt = com.opendroid.ai.core.llm.prompts.AgentPrompts.CHAT_SYSTEM_PROMPT,
         messages = listOf(ChatMessage("1", "ping", ChatMessage.Sender.USER)),
         responseFormat = ResponseFormat.TEXT
     )
