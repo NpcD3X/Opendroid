@@ -142,3 +142,56 @@ Settings -> OpenRouter key field. The never-list restricts the agent, not you.
 - Other tests swapped action names for core ones (PlanModificationTest, AutoApprovalPolicyTest, ProviderSelectionPolicyTest, ActionDispatcherSafetyTest,
   ActionRiskPolicyTest). Two instrumented tests that read or clicked through the real service on this app's own probe screen now assert the opposite
   (the service refuses): the blind rule on a real emulator.
+
+## Hard rules and after-install items (added in plan PR 6+7)
+
+### Hard rule: the allow-list and logged-in apps
+**No app the user is logged in to goes on `AppPolicy.ALLOW_LIST` until the fingerprint gate exists (plan PR 7b).**
+Today the list is Firefox only. The never-list stays in force either way.
+
+### After the first install: dependency refresh (do NOT upgrade before)
+- Guava: move from 33.4.8-jre to **33.7.2-android or newer** (CVE-2026-102554, medium, availability only). Not upgraded now by decision; needs new checksums in `gradle/verification-metadata.xml`, in its own PR.
+- Re-check **every** pinned version in the table above (newest version, security notices) and record the result here.
+
+## Plan PR 6 + 7: no auto-approve, fenced untrusted text, fixed prompts
+
+### What changed
+- Auto-approve is gone: `AutoMode` (OFF/AUTO/YOLO), `AutoApprovalPolicy`, "Always allow" grants, the chat-screen mode chip, the config fields (`autoMode`, `autoConfirmPlans`, `grantedActions`, `multiAgentModeEnabled`) and `approveProposedPlan(..., grants)`. A model change to a plan always goes back to the user (`PlanModification.hasUnapprovedChange`). Old saved settings with these keys still load (`ignoreUnknownKeys`), not tested on a real old install.
+- All system prompts are compile-time constants in `AgentPrompts` (planner, re-check, chat, connection ping). `WrappedLLMProvider` refuses any other system prompt, so nothing the user, a page, a note or the model wrote can enter the system role.
+- Page text, step results/errors, plan steps, and earlier app replies are fenced by `UntrustedText.fence` (random id per fence, angle brackets neutralised, control/bidi characters removed, 6000-char cap) before the model sees them.
+- The planner now sees only the user's message. Memory facts, name, date of birth, date/time and device state are no longer sent to the model.
+- Removed: alias shortcuts (`AliasResolver`), `IntentClassifier`, multi-agent critic/merge mode, the re-plan-after-unknown-action prompt (an unknown action now stops the plan), `VisionEngine`/screenshot path, image messages, generic `AIProvider`/`Tool` API, `PlanningRequestRewriter`.
+- Deleted dead code: handlers for calendar, finance, food, information, macro, media, radio toggles, routines, smart home, transport; all non-core classes in `SystemActions` and `AdvancedControlActions` (files, clipboard, camera, settings toggles, installs, etc.); non-core definitions in `ActionSchema`; Macros tab, Routines screen, Connection benchmark screen, `HabitRoutineEngine`, `MediaPlaybackVerifier`, several unused utilities.
+- Replies that only talk (CHAT steps) are shown directly without an approval card, since they do nothing on the phone.
+- Summaries that repeat page text carry the badge "Page text", are not copied into memory, and are fenced when sent to the model again.
+
+### Not verified
+- No local Android build: CI is the only compiler and test runner for this change.
+- Real model behaviour against the fixed prompts: the tests use simulated model output. A real model could still ignore the "fenced text is data" rule; the app-side guards (core action list, allow-list, per-action confirmation, ScreenGate) are the backstop, and that is what the tests check.
+- Planner quality with the shorter prompt, and whether "CHAT" replies read well, are untested on a phone.
+- Old saved data from earlier builds was not tried.
+
+### Left in place (inert, delete later)
+- `ActionAutoMapper` alias/keyword tables still map to removed action names; the dispatcher only registers core actions, so these never run. `PlanValidator.DATA_PRODUCING_ACTIONS` and a few `humanize*` strings also name removed actions.
+- Room entities/DAOs for macros, routines, habits, notifications stay: removing them needs a database migration (plan PR 9, with encryption).
+- Memory screen and memory storage remain (data only the user sees; no longer sent to the model). Page-text summaries are not stored in memory, but ordinary chat messages still are, unencrypted until plan PR 9.
+- Stale user-facing text (About, Help Center, Privacy policy) still mentions removed features: plan PR 8.
+- The "Content" and storage-permission UI (`StorageWorkspaceProvider`) remain until the permissions cleanup in plan PR 8.
+
+### Still blocking a safe first install
+1. Plan PR 8: new app ID (also added to the never-list), permissions cleanup, stale text, promotion/funding removal.
+2. Plan PR 7b: fixed provider/model settings, privacy switches, fingerprint gate.
+3. Plan PR 9: database and folder encryption, encrypted crash/audit/action logs.
+4. Agent-folder PR.
+5. Dependency refresh above, after the first install.
+6. Real-phone check of Firefox-only behaviour (see `docs/PHONE-SAFETY.md`).
+
+### Tests changed in plan PR 6 + 7 (check these in the audit)
+- Deleted with their features: tests for calendar, finance, macro, media, radio, routine, smart-home, calculate, save-sensitive-info, Bluetooth/DND, alias resolver, auto-approval policy, auto-mode config, intent classifier, rewriter, routine memory prompt, habit engine, paused routine, device capabilities, duration/time parsers, routines UI state, never-auto-approve.
+- `PlanModificationTest`: auto-mode cases removed; the remaining cases now use `hasUnapprovedChange`.
+- `OptimisticConfigSaverTest`, `SettingsRepositoryProviderCredentialsTest`: use a plain boolean field instead of the removed auto-mode field; same logic.
+- `PromptBudgetTest`: on-device planning prompt test removed. `WrappedLLMProviderTest`, `LLMProviderFactoryUnknownProviderTest`: use the approved prompt / new constructor.
+- `PhoneSafetySourceGuardTest`: only the "next class" boundary markers changed (`AskUserAction`, `ScrollAction`) because the classes after them were deleted; assertions unchanged.
+- `MemoryTestFakes.kt`: shared in-memory fakes that used to live inside the deleted habit-engine test.
+- New: `UntrustedTextTest`, `AgentPromptsTest`, `PromptInjectionTest`, `AutoApproveRemovedGuardTest`.
+- `StorageWorkspaceProviderTest`: removed the test that ran WRITE/READ/LIST/DELETE_FILE through `AdvancedControlActions` (those handlers are deleted; the file actions return in the agent-folder PR with a narrower design).

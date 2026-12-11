@@ -44,7 +44,6 @@ object OpenDroidRoutes {
     const val SPLASH = "splash"
     const val ONBOARDING = "onboarding"
     const val MAIN = "main"
-    const val BENCHMARK = "benchmark"
     const val PRIVACY_POLICY = "privacy_policy"
     const val TERMS_OF_USE = "terms_of_use"
     const val HELP_CENTER = "help_center"
@@ -53,7 +52,6 @@ object OpenDroidRoutes {
     const val PERMISSIONS = "permissions"
     const val CRASH_LOG = "crash_log"
     const val ACTION_LOG = "action_log"
-    const val ROUTINES = "routines"
 }
 
 /**
@@ -136,9 +134,6 @@ fun OpenDroidNavigation(
 
         composable(OpenDroidRoutes.MAIN) {
             MainDashboard(
-                onNavigateToBenchmark = {
-                    navController.navigate(OpenDroidRoutes.BENCHMARK)
-                },
                 onNavigateToPrivacyPolicy = {
                     navController.navigate(OpenDroidRoutes.PRIVACY_POLICY)
                 },
@@ -162,19 +157,6 @@ fun OpenDroidNavigation(
                 },
                 onNavigateToActionLog = {
                     navController.navigate(OpenDroidRoutes.ACTION_LOG)
-                },
-                onNavigateToRoutines = {
-                    navController.navigate(OpenDroidRoutes.ROUTINES)
-                }
-            )
-        }
-
-        composable(OpenDroidRoutes.BENCHMARK) {
-            val settingsViewModel: SettingsViewModel = hiltViewModel()
-            BenchmarkScreen(
-                viewModel = settingsViewModel,
-                onNavigateBack = {
-                    navController.popBackStack()
                 }
             )
         }
@@ -245,16 +227,6 @@ fun OpenDroidNavigation(
             )
         }
 
-        composable(OpenDroidRoutes.ROUTINES) {
-            val routineViewModel: com.opendroid.ai.ui.viewmodel.RoutineViewModel = hiltViewModel()
-            com.opendroid.ai.ui.screens.RoutinesScreen(
-                viewModel = routineViewModel,
-                onBack = {
-                    navController.popBackStack()
-                }
-            )
-        }
-
     }
 }
 
@@ -262,14 +234,12 @@ sealed class Screen(val route: String, val title: String, val icon: ImageVector)
     object Chat : Screen("chat", "Chat", Icons.Default.Chat)
     object Plan : Screen("plan", "Plan", Icons.Default.List)
     object Memory : Screen("memory", "Memory", Icons.Default.Star)
-    object Macros : Screen("macros", "Macros", Icons.Default.Build)
     object History : Screen("history", "Logs", Icons.Default.History)
     object Settings : Screen("settings", "Settings", Icons.Default.Settings)
 }
 
 @Composable
 fun MainDashboard(
-    onNavigateToBenchmark: () -> Unit,
     onNavigateToPrivacyPolicy: () -> Unit,
     onNavigateToTermsOfUse: () -> Unit,
     onNavigateToHelpCenter: () -> Unit,
@@ -277,8 +247,7 @@ fun MainDashboard(
     onNavigateToAbout: () -> Unit,
     onNavigateToPermissions: () -> Unit = {},
     onNavigateToCrashLog: () -> Unit = {},
-    onNavigateToActionLog: () -> Unit = {},
-    onNavigateToRoutines: () -> Unit = {}
+    onNavigateToActionLog: () -> Unit = {}
 ) {
     val context = LocalContext.current
 
@@ -309,7 +278,6 @@ fun MainDashboard(
     val chatViewModel: ChatViewModel = hiltViewModel()
     val planViewModel: PlanViewModel = hiltViewModel()
     val memoryViewModel: MemoryViewModel = hiltViewModel()
-    val macroViewModel: MacroViewModel = hiltViewModel()
     val historyViewModel: HistoryViewModel = hiltViewModel()
     val settingsViewModel: SettingsViewModel = hiltViewModel()
 
@@ -317,7 +285,6 @@ fun MainDashboard(
         Screen.Chat,
         Screen.Plan,
         Screen.Memory,
-        Screen.Macros,
         Screen.History,
         Screen.Settings
     )
@@ -395,14 +362,9 @@ fun MainDashboard(
                     )
                     Screen.Plan -> PlanScreen(viewModel = planViewModel)
                     Screen.Memory -> MemoryScreen(viewModel = memoryViewModel)
-                    Screen.Macros -> MacrosScreen(
-                        viewModel = macroViewModel,
-                        onNavigateToRoutines = onNavigateToRoutines
-                    )
                     Screen.History -> LogsScreen(viewModel = historyViewModel)
                     Screen.Settings -> SettingsScreen(
                         viewModel = settingsViewModel,
-                        onNavigateToBenchmark = onNavigateToBenchmark,
                         onNavigateToPrivacyPolicy = onNavigateToPrivacyPolicy,
                         onNavigateToTermsOfUse = onNavigateToTermsOfUse,
                         onNavigateToHelpCenter = onNavigateToHelpCenter,
@@ -410,8 +372,7 @@ fun MainDashboard(
                         onNavigateToAbout = onNavigateToAbout,
                         onNavigateToPermissions = onNavigateToPermissions,
                         onNavigateToCrashLog = onNavigateToCrashLog,
-                        onNavigateToActionLog = onNavigateToActionLog,
-                        onNavigateToRoutines = onNavigateToRoutines
+                        onNavigateToActionLog = onNavigateToActionLog
                     )
                 }
             }

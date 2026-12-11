@@ -195,7 +195,7 @@ class SettingsViewModel @Inject constructor(
             val factory = llmProviderFactory.get()
             val llmProvider = factory.getProviderByName(provider)
             val request = LLMRequest(
-                systemPrompt = "You are a speed test server. Respond with 'pong'.",
+                systemPrompt = com.opendroid.ai.core.llm.prompts.AgentPrompts.PING_SYSTEM_PROMPT,
                 messages = listOf(
                     ChatMessage(id = "1", text = "ping", sender = ChatMessage.Sender.USER)
                 ),

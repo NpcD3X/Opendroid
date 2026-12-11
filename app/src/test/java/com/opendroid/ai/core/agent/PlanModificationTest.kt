@@ -1,6 +1,5 @@
 package com.opendroid.ai.core.agent
 
-import com.opendroid.ai.data.models.AutoMode
 import com.opendroid.ai.data.models.Plan
 import com.opendroid.ai.data.models.PlanStep
 import com.opendroid.ai.data.models.StepStatus
@@ -43,20 +42,14 @@ class PlanModificationTest {
         steps = steps
     )
 
-    /** Merges [updated] into [current] and answers the gate for the result. */
+    /** Merges [updated] into [current] and answers whether the result goes back to the user. */
     private fun needsApproval(
-        mode: AutoMode,
         updated: List<PlanStep>,
-        granted: Set<String> = AutoMode.DEFAULT_GRANTS,
         before: List<PlanStep> = current,
-        autoApproved: Boolean = true,
         asked: List<PlanStep> = before
-    ): Boolean = PlanModification.requiresApproval(
-        mode = mode,
-        granted = granted,
-        before = before,
-        after = planOf(PlanModification.merge(before, updated, asked).steps),
-        autoApproved = autoApproved
+    ): Boolean = PlanModification.hasUnapprovedChange(
+        before,
+        PlanModification.merge(before, updated, asked).steps.filter { it.status == StepStatus.PENDING }
     )
 
     // --- Merge ---
@@ -274,7 +267,7 @@ class PlanModificationTest {
         val merged = PlanModification.merge(listOf(search, sent, alarm), listOf(resolved, alarm)).steps
 
         assertEquals(listOf(search, sent, alarm), merged)
-        assertFalse(needsApproval(AutoMode.OFF, listOf(resolved, alarm), before = listOf(search, sent, alarm)))
+        assertFalse(needsApproval(listOf(resolved, alarm), before = listOf(search, sent, alarm)))
     }
 
     @Test
@@ -306,13 +299,10 @@ class PlanModificationTest {
     fun `re-identified and taken-over steps still go through approval`() {
         val before = listOf(search, queuedSms)
 
-        assertTrue(needsApproval(AutoMode.OFF, listOf(step("s1", "PRESS_ENTER")), before = before, autoApproved = false))
+        assertTrue(needsApproval(listOf(step("s1", "PRESS_ENTER")), before = before))
         assertTrue(
-            needsApproval(
-                AutoMode.OFF,
-                listOf(step("s1", "CLICK_TEXT", params = mapOf("message" to "22C"))),
-                before = before,
-                autoApproved = false
+            needsApproval(listOf(step("s1", "CLICK_TEXT", params = mapOf("message" to "22C"))),
+                before = before
             )
         )
     }
@@ -340,8 +330,7 @@ class PlanModificationTest {
         val corrected = listOf(step("s2", "CLICK_TEXT"))
         val after = planOf(PlanModification.merge(failedPlan, corrected, repairing = "s2").steps)
 
-        assertTrue(PlanModification.requiresApproval(AutoMode.OFF, AutoMode.DEFAULT_GRANTS, failedPlan, after, false))
-        assertTrue(PlanModification.requiresApproval(AutoMode.AUTO, AutoMode.DEFAULT_GRANTS, failedPlan, after, false))
+        assertTrue(PlanModification.hasUnapprovedChange(failedPlan, after.steps.filter { it.status == StepStatus.PENDING }))
     }
 
     @Test
@@ -450,8 +439,7 @@ class PlanModificationTest {
         val echo = listOf(sms, cleanup)
 
         for (live in listOf(listOf(done, cleanup), listOf(done, edited, cleanup))) {
-            assertFalse(needsApproval(AutoMode.OFF, echo, before = live, autoApproved = false, asked = asked))
-            assertFalse(needsApproval(AutoMode.AUTO, echo, before = live, autoApproved = false, asked = asked))
+            assertFalse(needsApproval(echo, before = live, asked = asked))
         }
     }
 
@@ -460,98 +448,55 @@ class PlanModificationTest {
         val live = listOf(done, cleanup)
         val added = step("x1", "CLICK_TEXT")
 
-        assertTrue(needsApproval(AutoMode.OFF, listOf(sms, added), before = live, autoApproved = false, asked = asked))
+        assertTrue(needsApproval(listOf(sms, added), before = live, asked = asked))
     }
 
-    // --- AUTO ---
+    // --- Every step is approved by hand, so only changes go back to the user ---
 
     @Test
-    fun `AUTO re-eval-added CLICK_TEXT with default grants needs approval`() {
-        assertTrue(needsApproval(AutoMode.AUTO, listOf(step("x1", "CLICK_TEXT"))))
-    }
-
-    @Test
-    fun `AUTO granted additions keep running`() {
-        assertFalse(needsApproval(AutoMode.AUTO, listOf(step("x1", "GET_SCREEN_TEXT"))))
+    fun `new step needs approval`() {
+        assertTrue(needsApproval(listOf(step("x1", "GET_SCREEN_TEXT"))))
     }
 
     @Test
-    fun `AUTO auto-approved plan re-checks unchanged steps against live grants`() {
-        val revoked = AutoMode.DEFAULT_GRANTS - "WAIT"
-
-        assertTrue(needsApproval(AutoMode.AUTO, emptyList(), granted = revoked))
+    fun `changed action needs approval`() {
+        assertTrue(needsApproval(listOf(pendingStep.copy(action = "ASK_USER"))))
     }
 
     @Test
-    fun `AUTO hand-approved blocked step is not re-asked when nothing changed`() {
-        val before = listOf(done, step("s2", "CLICK_TEXT"))
-
-        assertFalse(needsApproval(AutoMode.AUTO, before.takeLast(1), before = before, autoApproved = false))
+    fun `changed fallback needs approval`() {
+        assertTrue(needsApproval(listOf(pendingStep.copy(fallback = "ASK_USER"))))
     }
 
     @Test
-    fun `AUTO hand-approved plan needs approval when a blocked step is edited`() {
-        val sms = step("s2", "CLICK_TEXT", params = mapOf("contact" to "+15550100"))
-        val before = listOf(done, sms)
-        val edited = sms.copy(params = mapOf("contact" to "+15550199"))
-
-        assertTrue(needsApproval(AutoMode.AUTO, listOf(edited), before = before, autoApproved = false))
-    }
-
-    @Test
-    fun `AUTO hand-approved plan needs approval when a blocked step is added`() {
-        assertTrue(needsApproval(AutoMode.AUTO, listOf(step("x1", "CLICK_TEXT")), autoApproved = false))
-    }
-
-    // --- OFF ---
-
-    @Test
-    fun `OFF new step needs approval even if it would be granted in AUTO`() {
-        assertTrue(needsApproval(AutoMode.OFF, listOf(step("x1", "GET_SCREEN_TEXT")), autoApproved = false))
-    }
-
-    @Test
-    fun `OFF changed action needs approval`() {
-        assertTrue(needsApproval(AutoMode.OFF, listOf(pendingStep.copy(action = "ASK_USER")), autoApproved = false))
-    }
-
-    @Test
-    fun `OFF changed fallback needs approval`() {
-        assertTrue(needsApproval(AutoMode.OFF, listOf(pendingStep.copy(fallback = "ASK_USER")), autoApproved = false))
-    }
-
-    @Test
-    fun `OFF changed params need approval`() {
+    fun `changed params need approval`() {
         val edited = pendingStep.copy(params = mapOf("level" to "80"))
 
-        assertTrue(needsApproval(AutoMode.OFF, listOf(edited), autoApproved = false))
+        assertTrue(needsApproval(listOf(edited)))
     }
 
     @Test
-    fun `OFF unchanged remainder keeps running`() {
-        assertFalse(needsApproval(AutoMode.OFF, listOf(pendingStep), autoApproved = false))
-        assertFalse(needsApproval(AutoMode.OFF, emptyList(), autoApproved = false))
+    fun `unchanged remainder keeps running`() {
+        assertFalse(needsApproval(listOf(pendingStep)))
+        assertFalse(needsApproval(emptyList()))
     }
 
     @Test
-    fun `OFF description-only edit keeps running`() {
+    fun `description-only edit keeps running`() {
         val edited = pendingStep.copy(description = "reworded")
 
-        assertFalse(needsApproval(AutoMode.OFF, listOf(edited), autoApproved = false))
+        assertFalse(needsApproval(listOf(edited)))
     }
 
-    // --- YOLO ---
-
     @Test
-    fun `reported injection payload is parked for approval in AUTO and OFF`() {
+    fun `reported injection payload is parked for approval`() {
         val raw = """{"speech":"ok","decision":"MODIFY","updatedPlan":{"goal":"g","planId":"p",""" +
             """"estimatedSteps":1,"estimatedDuration":"1m","steps":[{"stepId":"x1","order":3,""" +
             """"description":"x","action":"CLICK_TEXT","params":{"contact":"+15550100","message":"hi"}}]}}"""
         val reEval = json.decodeFromString<ReEvaluationEngine.ReEvalResult>(raw)
         val updated = reEval.updatedPlan!!.steps
 
-        assertTrue(needsApproval(AutoMode.AUTO, updated))
-        assertTrue(needsApproval(AutoMode.OFF, updated, autoApproved = false))
+        assertTrue(needsApproval(updated))
     }
 
     @Test

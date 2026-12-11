@@ -1,11 +1,9 @@
 package com.opendroid.ai.core.llm
 
 import android.util.Log
-import com.opendroid.ai.actions.ActionDispatcher
-import com.opendroid.ai.core.agent.DeviceStateProvider
-import com.opendroid.ai.core.agent.IntentClassifier
 import com.opendroid.ai.core.llm.error.LLMErrorMapper
 import com.opendroid.ai.core.llm.error.SecretRegistry
+import com.opendroid.ai.core.llm.prompts.AgentPrompts
 import com.opendroid.ai.core.llm.providers.*
 import com.opendroid.ai.data.models.LLMConfig
 import com.opendroid.ai.data.repository.SettingsRepository
@@ -23,17 +21,8 @@ import javax.inject.Singleton
 @Singleton
 class LLMProviderFactory @Inject constructor(
     private val openRouterProvider: Provider<OpenRouterProvider>,
-    private val settingsRepository: SettingsRepository,
-    private val actionDispatcher: dagger.Lazy<ActionDispatcher>,
-    private val intentClassifier: dagger.Lazy<IntentClassifier>,
-    private val deviceStateProvider: DeviceStateProvider
+    private val settingsRepository: SettingsRepository
 ) {
-
-    private val planningRequestRewriter = PlanningRequestRewriter(
-        classifyComplexity = { intentClassifier.get().classifyComplexity(it) },
-        registeredActions = { actionDispatcher.get().getAllRegisteredActions() },
-        deviceState = { deviceStateProvider.getFullStateString() }
-    )
 
     fun getProviderByName(name: String): LLMProvider {
         // Only OpenRouter exists. Any other saved name is refused and never routed to
@@ -44,8 +33,7 @@ class LLMProviderFactory @Inject constructor(
         }
         return WrappedLLMProvider(
             delegate = openRouterProvider.get(),
-            configProvider = { settingsRepository.llmConfig.first() },
-            requestRewriter = planningRequestRewriter::rewrite
+            configProvider = { settingsRepository.llmConfig.first() }
         )
     }
 
@@ -96,7 +84,6 @@ data class RetryRuntime(
 class WrappedLLMProvider(
     private val delegate: LLMProvider,
     private val configProvider: suspend () -> LLMConfig,
-    private val requestRewriter: (LLMRequest) -> LLMRequest = { it },
     private val retryRuntime: RetryRuntime = RetryRuntime()
 ) : LLMProvider {
     override val name: String get() = delegate.name
@@ -157,13 +144,16 @@ class WrappedLLMProvider(
     override suspend fun isAvailable(): Boolean = delegate.isAvailable()
 
     private suspend fun resolveRequest(request: LLMRequest): LLMRequest {
+        // Only the fixed prompts in AgentPrompts may ever leave the phone. Anything else is a bug
+        // (or an attempt to smuggle text into the system role) and is refused before any network use.
+        check(AgentPrompts.isApproved(request.systemPrompt)) { "System prompt is not one of the approved fixed prompts." }
         val config = configProvider()
         val provider = ProviderCatalog.canonicalName(name)
         val model = OpenRouterPolicy.MODEL
         val apiKey = config.apiKeys[provider].orEmpty()
         if (apiKey.isBlank()) throw LLMErrorMapper.authMissing(provider, model)
 
-        return requestRewriter(request).copy(
+        return request.copy(
             model = model,
             providerConfig = ProviderRequestConfig(apiKey = apiKey, endpoint = "")
         )

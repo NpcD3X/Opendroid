@@ -9,9 +9,7 @@ import com.opendroid.ai.core.security.SensitiveMemoryStore
 import com.opendroid.ai.core.security.UserProfileStore
 import com.opendroid.ai.core.settings.AndroidAppSettingsStore
 import com.opendroid.ai.core.settings.AppSettingsStore
-import com.opendroid.ai.actions.AndroidMediaPlaybackVerifier
 import com.opendroid.ai.actions.ActionDispatcher
-import com.opendroid.ai.actions.MediaPlaybackVerifier
 import com.opendroid.ai.core.agent.ActionSequenceExecutor
 import com.opendroid.ai.core.agent.AgentLoop
 import com.opendroid.ai.core.agent.ChatAgent
@@ -57,10 +55,6 @@ object AppModule {
     fun provideAppSettingsStore(@ApplicationContext context: Context): AppSettingsStore {
         return AndroidAppSettingsStore(context)
     }
-
-    @Provides
-    @Singleton
-    fun provideMediaPlaybackVerifier(): MediaPlaybackVerifier = AndroidMediaPlaybackVerifier()
 
     @Provides
     @Singleton

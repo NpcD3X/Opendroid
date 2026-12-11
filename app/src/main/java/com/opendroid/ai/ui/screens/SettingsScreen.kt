@@ -73,7 +73,6 @@ import com.opendroid.ai.ui.viewmodel.SettingsViewModel
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
-    onNavigateToBenchmark: () -> Unit,
     onNavigateToPrivacyPolicy: () -> Unit = {},
     onNavigateToTermsOfUse: () -> Unit = {},
     onNavigateToHelpCenter: () -> Unit = {},
@@ -82,7 +81,6 @@ fun SettingsScreen(
     onNavigateToPermissions: () -> Unit = {},
     onNavigateToCrashLog: () -> Unit = {},
     onNavigateToActionLog: () -> Unit = {},
-    onNavigateToRoutines: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val config by viewModel.llmConfig.collectAsState()
@@ -242,8 +240,6 @@ fun SettingsScreen(
                 SettingsCard {
                     SectionLabel("MORE", TextPrimary)
                     NavRow("Permissions", onNavigateToPermissions)
-                    NavRow("Routines", onNavigateToRoutines)
-                    NavRow("Connection benchmark", onNavigateToBenchmark)
                     NavRow("Action log (view only)", onNavigateToActionLog)
                     NavRow("Crash logs", onNavigateToCrashLog)
                     NavRow("Privacy policy", onNavigateToPrivacyPolicy)

@@ -14,7 +14,7 @@ internal fun <K, V> Map<K, V>.withEntryFrom(stored: Map<K, V>, key: K): Map<K, V
 /**
  * Persists a config edit the UI has already shown. A failed save produces no DataStore emission,
  * so nothing else would correct the UI, and Settings would show a value the agent is not running
- * with: a YOLO that reads as OFF.
+ * with: a switch that reads as ON.
  */
 internal class OptimisticConfigSaver(
     private val uiConfig: MutableStateFlow<LLMConfig>,

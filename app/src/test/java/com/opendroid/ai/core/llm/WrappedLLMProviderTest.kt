@@ -324,7 +324,7 @@ class WrappedLLMProviderTest {
     )
 
     private fun request() = LLMRequest(
-        systemPrompt = "constant",
+        systemPrompt = com.opendroid.ai.core.llm.prompts.AgentPrompts.CHAT_SYSTEM_PROMPT,
         messages = listOf(ChatMessage("1", "ping", ChatMessage.Sender.USER)),
         responseFormat = ResponseFormat.TEXT
     )

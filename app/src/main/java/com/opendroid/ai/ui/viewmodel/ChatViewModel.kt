@@ -8,10 +8,8 @@ import com.opendroid.ai.core.agent.ChatAgent
 import com.opendroid.ai.core.agent.ChatErrorPrimaryAction
 import com.opendroid.ai.core.agent.ChatErrorUiState
 import com.opendroid.ai.core.agent.primaryAction
-import com.opendroid.ai.data.models.AutoMode
 import com.opendroid.ai.data.models.ChatMessage
 import com.opendroid.ai.data.models.LLMConfig
-import com.opendroid.ai.data.models.resolvedAutoMode
 import com.opendroid.ai.data.repository.ChatSession
 import com.opendroid.ai.data.repository.ConversationRepository
 import com.opendroid.ai.data.repository.SettingsRepository
@@ -182,24 +180,8 @@ class ChatViewModel @Inject constructor(
         }
     }
 
-    fun approvePlan(context: Context, planId: String, grants: Set<String> = emptySet()) {
-        agentLoop.approveProposedPlan(context, planId, grants)
-    }
-
-    /** Chip tap: Off <-> Auto only. YOLO is entered solely from Settings behind
-     *  its warning dialog and exits to OFF from here (tapping the red chip is
-     *  an explicit "get me out of YOLO", which is always safe). */
-    fun cycleAutoMode() {
-        viewModelScope.launch {
-            settingsRepository.updateConfig { current ->
-                val next = when (current.resolvedAutoMode()) {
-                    AutoMode.OFF -> AutoMode.AUTO
-                    AutoMode.AUTO -> AutoMode.OFF
-                    AutoMode.YOLO -> AutoMode.OFF
-                }
-                current.copy(autoMode = next, autoConfirmPlans = next == AutoMode.YOLO)
-            }
-        }
+    fun approvePlan(context: Context, planId: String) {
+        agentLoop.approveProposedPlan(context, planId)
     }
 
     fun rejectPlan() {
@@ -258,7 +240,6 @@ class ChatViewModel @Inject constructor(
      */
     fun deleteChat(sessionId: String) {
         cancelTaskIn(sessionId)
-        agentLoop.forgetSession(sessionId)
         viewModelScope.launch {
             conversationRepository.deleteSession(sessionId)
             conversationRepository.ensureCurrentSessionId()

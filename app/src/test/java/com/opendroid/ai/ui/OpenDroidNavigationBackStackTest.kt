@@ -101,16 +101,16 @@ class OpenDroidNavigationBackStackTest {
         val navController = newController()
         navController.navigateAfterSplash(isOnboardingCompleted = true)
 
-        navController.navigate(OpenDroidRoutes.BENCHMARK)
+        navController.navigate(OpenDroidRoutes.ABOUT)
         navController.navigate(OpenDroidRoutes.CRASH_LOG)
 
         assertEquals(
-            listOf(OpenDroidRoutes.MAIN, OpenDroidRoutes.BENCHMARK, OpenDroidRoutes.CRASH_LOG),
+            listOf(OpenDroidRoutes.MAIN, OpenDroidRoutes.ABOUT, OpenDroidRoutes.CRASH_LOG),
             navController.routeStack.filter { it in ALL_ROUTES }
         )
 
         navController.popBackStack()
-        assertEquals(OpenDroidRoutes.BENCHMARK, navController.currentDestination?.route)
+        assertEquals(OpenDroidRoutes.ABOUT, navController.currentDestination?.route)
         navController.popBackStack()
         assertEquals(OpenDroidRoutes.MAIN, navController.currentDestination?.route)
     }
@@ -144,7 +144,6 @@ class OpenDroidNavigationBackStackTest {
             OpenDroidRoutes.SPLASH,
             OpenDroidRoutes.ONBOARDING,
             OpenDroidRoutes.MAIN,
-            OpenDroidRoutes.BENCHMARK,
             OpenDroidRoutes.PRIVACY_POLICY,
             OpenDroidRoutes.TERMS_OF_USE,
             OpenDroidRoutes.HELP_CENTER,

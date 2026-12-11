@@ -136,43 +136,6 @@ class StorageWorkspaceProviderTest {
         assertFalse(StorageWorkspaceProvider.readFile(context, "subfolder/hello.txt").success)
     }
 
-    @Test
-    fun `advanced control actions file operations execute seamlessly`() = runBlocking {
-        val actions = AdvancedControlActions()
-        val actionsMap = actions.getActions().associateBy { it.name }
-
-        // Write
-        val writeAction = actionsMap["WRITE_FILE"]!!
-        val writeRes = writeAction.execute(
-            mapOf("filePath" to "agent_log.txt", "content" to "Task completed successfully."),
-            context
-        )
-        assertTrue(writeRes.success)
-
-        // Read
-        val readAction = actionsMap["READ_FILE"]!!
-        val readRes = readAction.execute(
-            mapOf("filePath" to "agent_log.txt"),
-            context
-        )
-        assertTrue(readRes.success)
-        assertEquals("Task completed successfully.", readRes.data)
-
-        // List
-        val listAction = actionsMap["LIST_FILES"]!!
-        val listRes = listAction.execute(emptyMap(), context)
-        assertTrue(listRes.success)
-        assertTrue(listRes.data?.contains("agent_log.txt") == true)
-
-        // Delete
-        val deleteAction = actionsMap["DELETE_FILE"]!!
-        val deleteRes = deleteAction.execute(
-            mapOf("filePath" to "agent_log.txt"),
-            context
-        )
-        assertTrue(deleteRes.success)
-    }
-
     // ── Overlapping source and destination ───────────────────────────────
 
     private val workspace: File

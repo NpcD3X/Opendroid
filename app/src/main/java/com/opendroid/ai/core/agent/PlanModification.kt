@@ -1,6 +1,5 @@
 package com.opendroid.ai.core.agent
 
-import com.opendroid.ai.data.models.AutoMode
 import com.opendroid.ai.data.models.Plan
 import com.opendroid.ai.data.models.PlanStep
 import com.opendroid.ai.data.models.StepStatus
@@ -8,8 +7,7 @@ import com.opendroid.ai.data.models.StepStatus
 /**
  * Pure merge and approval logic for a MODIFY answer from [ReEvaluationEngine].
  * That answer is LLM output built from step results, which can carry third-party
- * text (notifications, screen contents), so it never inherits the approval the
- * plan it modifies was running under.
+ * text (screen contents), so it never inherits the approval the plan it modifies had.
  */
 object PlanModification {
 
@@ -112,33 +110,6 @@ object PlanModification {
         return MergeResult(steps, rejected, revisionLost = rejected.isNotEmpty() && incoming.isEmpty())
     }
 
-    /**
-     * Whether the pending steps of [after] must go back to the user, given the plan
-     * as it stood [before] the modification.
-     *
-     * AUTO re-runs the allowlist on the whole remainder. The one exception is a plan
-     * the user approved by hand: blocked steps they already approved are not asked
-     * about again unless the remainder actually changed.
-     * OFF asks whenever a pending step is new or its action, fallback or params changed.
-     * YOLO approves everything by owner decision, see [AutoApprovalPolicy].
-     */
-    fun requiresApproval(
-        mode: AutoMode,
-        granted: Set<String>,
-        before: List<PlanStep>,
-        after: Plan,
-        autoApproved: Boolean
-    ): Boolean {
-        val pending = after.steps.filter { it.status == StepStatus.PENDING }
-        return when (mode) {
-            AutoMode.YOLO -> false
-            AutoMode.OFF -> hasUnapprovedChange(before, pending)
-            AutoMode.AUTO ->
-                !AutoApprovalPolicy.shouldAutoApprove(mode, granted, after.copy(steps = pending)) &&
-                    (autoApproved || hasUnapprovedChange(before, pending))
-        }
-    }
-
     private fun hasKnownActions(step: PlanStep): Boolean =
         ActionSchema.isValid(step.action) && (step.fallback.isBlank() || ActionSchema.isValid(step.fallback))
 
@@ -174,7 +145,11 @@ object PlanModification {
             step.params.keys == old.params.keys &&
             old.params.all { (key, value) -> "\$\$" in value || step.params[key] == value }
 
-    private fun hasUnapprovedChange(before: List<PlanStep>, pending: List<PlanStep>): Boolean {
+    /**
+     * Whether the pending steps in [pending] are new or differ from the pending steps [before]
+     * the model changed them, in which case the plan goes back to the user.
+     */
+    fun hasUnapprovedChange(before: List<PlanStep>, pending: List<PlanStep>): Boolean {
         val previous = before.filter { it.status == StepStatus.PENDING }.associateBy { it.stepId }
         return pending.any { step ->
             val old = previous[step.stepId]

@@ -116,7 +116,6 @@ class AnnotationProcessorOutputTest {
             "ChatViewModel",
             "CrashLogViewModel",
             "HistoryViewModel",
-            "MacroViewModel",
             "MemoryViewModel",
             "PlanViewModel",
             "SettingsViewModel"

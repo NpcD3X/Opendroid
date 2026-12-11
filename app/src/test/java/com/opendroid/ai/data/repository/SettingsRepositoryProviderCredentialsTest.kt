@@ -9,7 +9,6 @@ import com.opendroid.ai.core.security.CredentialStoreResult
 import com.opendroid.ai.core.security.ProviderCredentialId
 import com.opendroid.ai.core.security.ProviderCredentialRecoveryState
 import com.opendroid.ai.core.security.ProviderCredentialStore
-import com.opendroid.ai.data.models.AutoMode
 import com.opendroid.ai.data.models.LLMConfig
 import java.io.IOException
 import java.nio.file.Files
@@ -180,19 +179,18 @@ class SettingsRepositoryProviderCredentialsTest {
         val credentials = InMemoryProviderCredentialStore(recoveryRequired = true)
         dataStore.edit { preferences ->
             preferences[LLM_CONFIG_KEY] = Json.encodeToString(
-                LLMConfig(autoMode = AutoMode.YOLO, autoConfirmPlans = true)
+                LLMConfig(isDarkMode = false)
             )
         }
         val repository = SettingsRepository(dataStore, credentials, runStartupMigration = false)
 
         val state = repository.updateConfig {
-            it.copy(autoMode = AutoMode.OFF, autoConfirmPlans = false)
+            it.copy(isDarkMode = true)
         }
 
         assertEquals(ProviderCredentialPersistenceState.Ready, state)
         val stored = repository.llmConfig.first()
-        assertEquals(AutoMode.OFF, stored.autoMode)
-        assertFalse(stored.autoConfirmPlans)
+        assertEquals(true, stored.isDarkMode)
     }
 
     @Test
@@ -223,14 +221,14 @@ class SettingsRepositoryProviderCredentialsTest {
     fun `update that changes a credential during recovery is aborted whole`() = runBlocking {
         val dataStore = newDataStore()
         val credentials = InMemoryProviderCredentialStore(recoveryRequired = true)
-        val previousJson = Json.encodeToString(LLMConfig(autoMode = AutoMode.YOLO))
+        val previousJson = Json.encodeToString(LLMConfig(isDarkMode = false))
         dataStore.edit { preferences -> preferences[LLM_CONFIG_KEY] = previousJson }
         val repository = SettingsRepository(dataStore, credentials, runStartupMigration = false)
 
         assertEquals(
             ProviderCredentialPersistenceState.CredentialsMustBeReentered,
             repository.updateConfig {
-                it.copy(apiKeys = mapOf("OpenAI" to "sk-new"), autoMode = AutoMode.OFF)
+                it.copy(apiKeys = mapOf("OpenAI" to "sk-new"), isDarkMode = true)
             }
         )
         assertEquals(
@@ -312,7 +310,7 @@ class SettingsRepositoryProviderCredentialsTest {
     fun `save during recovery clears an earlier DataStore write failure`() = runBlocking {
         val dataStore = FailingWritesDataStore(newDataStore())
         dataStore.edit { preferences ->
-            preferences[LLM_CONFIG_KEY] = Json.encodeToString(LLMConfig(autoMode = AutoMode.YOLO))
+            preferences[LLM_CONFIG_KEY] = Json.encodeToString(LLMConfig(isDarkMode = false))
         }
         val credentials = InMemoryProviderCredentialStore(recoveryRequired = true)
         val repository = SettingsRepository(dataStore, credentials, runStartupMigration = false)
@@ -320,7 +318,7 @@ class SettingsRepositoryProviderCredentialsTest {
         dataStore.failNextWrite = true
         assertEquals(
             ProviderCredentialPersistenceState.StorageUnavailable,
-            repository.updateConfig { it.copy(autoMode = AutoMode.OFF) }
+            repository.updateConfig { it.copy(isDarkMode = true) }
         )
         assertEquals(
             ProviderCredentialPersistenceState.StorageUnavailable,
@@ -329,10 +327,10 @@ class SettingsRepositoryProviderCredentialsTest {
 
         assertEquals(
             ProviderCredentialPersistenceState.Ready,
-            repository.updateConfig { it.copy(autoMode = AutoMode.OFF) }
+            repository.updateConfig { it.copy(isDarkMode = true) }
         )
 
-        assertEquals(AutoMode.OFF, repository.llmConfig.first().autoMode)
+        assertEquals(true, repository.llmConfig.first().isDarkMode)
         assertEquals(
             ProviderCredentialPersistenceState.Ready,
             repository.providerCredentialPersistenceState.value
