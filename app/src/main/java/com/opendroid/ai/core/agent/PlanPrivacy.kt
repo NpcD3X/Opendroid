@@ -23,15 +23,19 @@ object PlanPrivacy {
     fun redactPlan(plan: Plan): Plan {
         if (plan.retiredSecrets.isEmpty() &&
             plan.steps.none(::isSensitiveStep) &&
-            plan.steps.none(::isFileReadStep)
+            plan.steps.none(::isFileReadStep) &&
+            plan.steps.none(::isPageTextStep)
         ) {
             return plan
         }
         val secrets = plan.steps.flatMap(::secretValues) +
             plan.steps.mapNotNull(::fileReadText).filter(String::isNotBlank) +
+            plan.steps.mapNotNull(::pageText).filter(String::isNotBlank) +
             plan.retiredSecrets
+        // A secret step hides the whole goal; page text only scrubs it where it echoes.
+        val replaceGoal = plan.steps.any(::isSensitiveStep) || plan.steps.any(::isFileReadStep)
         return plan.copy(
-            goal = ExecutionHistoryPrivacy.SENSITIVE_ACTION_DESCRIPTION,
+            goal = if (replaceGoal) ExecutionHistoryPrivacy.SENSITIVE_ACTION_DESCRIPTION else scrub(plan.goal, secrets),
             retiredSecrets = emptySet(),
             steps = plan.steps.map { step ->
                 step.copy(
@@ -43,10 +47,10 @@ object PlanPrivacy {
                     params = redactParams(step.action, step.params)
                         .mapValues { (_, value) -> scrub(value, secrets) },
                     fallback = scrub(step.fallback, secrets),
-                    result = if (isFileReadStep(step)) {
-                        fileReadSummary(step)
-                    } else {
-                        step.result?.let { scrub(it, secrets) }
+                    result = when {
+                        isFileReadStep(step) -> fileReadSummary(step)
+                        isPageTextStep(step) -> pageTextSummary(step)
+                        else -> step.result?.let { scrub(it, secrets) }
                     },
                     error = step.error?.let { scrub(it, secrets) }
                 )
@@ -63,8 +67,11 @@ object PlanPrivacy {
     fun forgetStepSecrets(plan: Plan, stepId: String): Plan {
         val target = plan.steps.find { it.stepId == stepId } ?: return plan
         val fileRead = isFileReadStep(target)
-        if (!isSensitiveStep(target) && !fileRead) return plan
-        val secrets = secretValues(target) + listOfNotNull(fileReadText(target)?.takeIf(String::isNotBlank))
+        val pageRead = isPageTextStep(target)
+        if (!isSensitiveStep(target) && !fileRead && !pageRead) return plan
+        val secrets = secretValues(target) +
+            listOfNotNull(fileReadText(target)?.takeIf(String::isNotBlank)) +
+            listOfNotNull(pageText(target)?.takeIf(String::isNotBlank))
         return plan.copy(
             goal = scrub(plan.goal, secrets),
             retiredSecrets = plan.retiredSecrets + secrets,
@@ -100,6 +107,19 @@ object PlanPrivacy {
 
     private fun isFileReadStep(step: PlanStep): Boolean =
         step.action.equals(ExecutionHistoryPrivacy.FILE_TEXT_ACTION, ignoreCase = true)
+
+    private fun isPageTextStep(step: PlanStep): Boolean =
+        step.action.equals(ExecutionHistoryPrivacy.PAGE_TEXT_ACTION, ignoreCase = true)
+
+    /** The page's text, unless it is already the character-count summary. */
+    private fun pageText(step: PlanStep): String? =
+        step.result?.takeIf { !it.startsWith(ExecutionHistoryPrivacy.PAGE_TEXT_PREFIX) }
+
+    private fun pageTextSummary(step: PlanStep): String? {
+        val result = step.result ?: return null
+        if (result.startsWith(ExecutionHistoryPrivacy.PAGE_TEXT_PREFIX)) return result
+        return ExecutionHistoryPrivacy.pageTextSummary(result)
+    }
 
     /** The file's text, unless it is already the name-and-size summary. */
     private fun fileReadText(step: PlanStep): String? =

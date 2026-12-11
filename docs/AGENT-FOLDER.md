@@ -74,8 +74,8 @@ no permission, no ContentResolver, MediaStore or external-storage API.
 
 ## Existing gaps noticed (not changed here)
 
-- `GET_SCREEN_TEXT` results are still stored in the plan row and task history; only
-  the new file-read result is summarised. Changing that was out of scope for this PR.
+- `GET_SCREEN_TEXT` results are now scrubbed by `docs/PAGE-TEXT-SCRUB.md` (a later
+  change); this PR itself only summarised the new file-read result.
 - `ExecutionHistoryPrivacy` now also redacts any param declared in
   `ActionDefinition.sensitiveParams` (so `TYPE_TEXT.content` is redacted in task
   history, which the earlier design notes said should already happen). Covered by a

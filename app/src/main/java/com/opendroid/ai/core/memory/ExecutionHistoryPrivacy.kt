@@ -14,6 +14,8 @@ object ExecutionHistoryPrivacy {
     const val PLAN_GENERATION = "PLAN_GENERATION"
     const val FILE_TEXT_ACTION = "AGENT_FOLDER_READ"
     const val FILE_TEXT_PREFIX = "File text: "
+    const val PAGE_TEXT_ACTION = "GET_SCREEN_TEXT"
+    const val PAGE_TEXT_PREFIX = "Page text: "
 
     private val sensitiveKey = Regex(
         "(?:api[_-]?key|access[_-]?token|auth[_-]?token|token|secret|password|credential|authorization|bearer|private[_-]?key|client[_-]?secret)",
@@ -47,12 +49,19 @@ object ExecutionHistoryPrivacy {
             if (resultData.startsWith(FILE_TEXT_PREFIX)) return resultData
             return fileTextSummary(params["filename"].orEmpty(), resultData.toByteArray(Charsets.UTF_8).size)
         }
+        if (actionName.equals(PAGE_TEXT_ACTION, ignoreCase = true)) {
+            if (resultData.startsWith(PAGE_TEXT_PREFIX)) return resultData
+            return pageTextSummary(resultData)
+        }
         return CrashLogRedactor.redact(resultData)
     }
 
     /** The only form of a read file that may be stored: its name and byte count. */
     fun fileTextSummary(filename: String, bytes: Int): String =
         FILE_TEXT_PREFIX + filename.ifBlank { "file" } + " ($bytes bytes)"
+
+    /** The only form of page text that may be stored: the action and its character count. */
+    fun pageTextSummary(text: String): String = PAGE_TEXT_PREFIX + text.length + " characters"
 
     fun sanitizeDescription(actionName: String, description: String): String =
         when {
