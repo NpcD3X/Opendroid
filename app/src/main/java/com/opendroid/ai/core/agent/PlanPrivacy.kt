@@ -21,8 +21,15 @@ object PlanPrivacy {
      * The copy holds no secrets of its own, so it also serves as a finished plan.
      */
     fun redactPlan(plan: Plan): Plan {
-        if (plan.retiredSecrets.isEmpty() && plan.steps.none(::isSensitiveStep)) return plan
-        val secrets = plan.steps.flatMap(::secretValues) + plan.retiredSecrets
+        if (plan.retiredSecrets.isEmpty() &&
+            plan.steps.none(::isSensitiveStep) &&
+            plan.steps.none(::isFileReadStep)
+        ) {
+            return plan
+        }
+        val secrets = plan.steps.flatMap(::secretValues) +
+            plan.steps.mapNotNull(::fileReadText).filter(String::isNotBlank) +
+            plan.retiredSecrets
         return plan.copy(
             goal = ExecutionHistoryPrivacy.SENSITIVE_ACTION_DESCRIPTION,
             retiredSecrets = emptySet(),
@@ -36,7 +43,11 @@ object PlanPrivacy {
                     params = redactParams(step.action, step.params)
                         .mapValues { (_, value) -> scrub(value, secrets) },
                     fallback = scrub(step.fallback, secrets),
-                    result = step.result?.let { scrub(it, secrets) },
+                    result = if (isFileReadStep(step)) {
+                        fileReadSummary(step)
+                    } else {
+                        step.result?.let { scrub(it, secrets) }
+                    },
                     error = step.error?.let { scrub(it, secrets) }
                 )
             }
@@ -51,8 +62,9 @@ object PlanPrivacy {
      */
     fun forgetStepSecrets(plan: Plan, stepId: String): Plan {
         val target = plan.steps.find { it.stepId == stepId } ?: return plan
-        if (!isSensitiveStep(target)) return plan
-        val secrets = secretValues(target)
+        val fileRead = isFileReadStep(target)
+        if (!isSensitiveStep(target) && !fileRead) return plan
+        val secrets = secretValues(target) + listOfNotNull(fileReadText(target)?.takeIf(String::isNotBlank))
         return plan.copy(
             goal = scrub(plan.goal, secrets),
             retiredSecrets = plan.retiredSecrets + secrets,
@@ -61,8 +73,13 @@ object PlanPrivacy {
                     step
                 } else {
                     step.copy(
-                        description = ExecutionHistoryPrivacy.SENSITIVE_ACTION_DESCRIPTION,
-                        params = redactParams(step.action, step.params)
+                        description = if (isSensitiveStep(step)) {
+                            ExecutionHistoryPrivacy.SENSITIVE_ACTION_DESCRIPTION
+                        } else {
+                            scrub(step.description, secrets)
+                        },
+                        params = redactParams(step.action, step.params),
+                        result = if (fileRead) fileReadSummary(step) else step.result
                     )
                 }
             }
@@ -79,6 +96,22 @@ object PlanPrivacy {
     private fun isSensitiveStep(step: PlanStep): Boolean {
         val publicParams = publicParamsOf(step.action)
         return publicParams != null || step.params.keys.any { isSecretParam(it, publicParams) }
+    }
+
+    private fun isFileReadStep(step: PlanStep): Boolean =
+        step.action.equals(ExecutionHistoryPrivacy.FILE_TEXT_ACTION, ignoreCase = true)
+
+    /** The file's text, unless it is already the name-and-size summary. */
+    private fun fileReadText(step: PlanStep): String? =
+        step.result?.takeIf { !it.startsWith(ExecutionHistoryPrivacy.FILE_TEXT_PREFIX) }
+
+    private fun fileReadSummary(step: PlanStep): String? {
+        val result = step.result ?: return null
+        if (result.startsWith(ExecutionHistoryPrivacy.FILE_TEXT_PREFIX)) return result
+        return ExecutionHistoryPrivacy.fileTextSummary(
+            step.params["filename"].orEmpty(),
+            result.toByteArray(Charsets.UTF_8).size
+        )
     }
 
     private fun secretValues(step: PlanStep): List<String> {

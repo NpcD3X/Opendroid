@@ -128,6 +128,35 @@ object ActionSchema {
             params = listOf(ParamDefinition("response", ParamType.STRING, true, "Conversational response")),
             examples = listOf("how are you", "tell me a joke", "what can you do"),
             category = ActionCategory.AGENT
+        ),
+        ActionDefinition(
+            name = "AGENT_FOLDER_LIST",
+            description = "Lists the files in the agent's own folder with their sizes",
+            params = emptyList(),
+            examples = listOf("list my agent folder", "what files can you see"),
+            category = ActionCategory.AGENT,
+            risk = ActionRisk.READ_ONLY
+        ),
+        ActionDefinition(
+            name = "AGENT_FOLDER_READ",
+            description = "Reads one plain-text file (.txt or .md) from the agent's own folder",
+            params = listOf(ParamDefinition("filename", ParamType.STRING, true, "Name of the file to read")),
+            examples = listOf("read notes.txt", "open my plan.md"),
+            category = ActionCategory.AGENT,
+            risk = ActionRisk.READ_ONLY
+        ),
+        ActionDefinition(
+            name = "AGENT_FOLDER_CREATE",
+            description = "Creates one new plain-text file (.txt or .md) in the agent's own folder; it never overwrites",
+            params = listOf(
+                ParamDefinition("filename", ParamType.STRING, true, "Name of the new file"),
+                ParamDefinition("content", ParamType.STRING, true, "Text to write")
+            ),
+            examples = listOf("save a note as notes.txt"),
+            category = ActionCategory.AGENT,
+            risk = ActionRisk.REVERSIBLE,
+            // What is written may be personal: never kept in stored plans or history.
+            sensitiveParams = setOf("content")
         )
     )
 

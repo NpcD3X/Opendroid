@@ -67,7 +67,15 @@ class ActionGuard internal constructor(private val store: ActionLogStore) {
     /** Records the outcome. A failed open-app or typing step is a hard stop, never retried another way. */
     fun after(action: String, params: Map<String, String>, result: ActionResult): ActionResult {
         val pkg = (gate() as? ScreenGate.Decision.Allowed)?.packageName
-        val detail = if (action == "TYPE_TEXT") "chars=${params["content"]?.length ?: 0}" else ""
+        val bytes = (result as? ActionResult.Success)?.dataMap?.get("bytes").orEmpty()
+        val detail = when (action) {
+            "TYPE_TEXT" -> "chars=${params["content"]?.length ?: 0}"
+            // File name and size only: the folder's text is never logged.
+            "AGENT_FOLDER_READ", "AGENT_FOLDER_CREATE" ->
+                "file=${params["filename"].orEmpty()} bytes=$bytes"
+            "AGENT_FOLDER_LIST" -> "count=${(result as? ActionResult.Success)?.dataMap?.get("count").orEmpty()}"
+            else -> ""
+        }
         log(action, if (result.success) "ok" else "failed", detail, pkg)
         val hardStop = !result.success && (action == "TYPE_TEXT" || action == "OPEN_APP")
         return if (hardStop) {

@@ -16,7 +16,10 @@ object CoreActions {
         "GET_SCREEN_TEXT",
         "WAIT",
         "ASK_USER",
-        "DISPLAY_INFO"
+        "DISPLAY_INFO",
+        "AGENT_FOLDER_LIST",
+        "AGENT_FOLDER_READ",
+        "AGENT_FOLDER_CREATE"
     )
 
     /** Names the model may use in a plan: the handlers plus CHAT, which is answered as DISPLAY_INFO. */
@@ -29,4 +32,14 @@ object CoreActions {
 
     /** Actions that only talk to the user or wait; they need no foreground check. */
     val NO_SCREEN_ACTIONS: Set<String> = setOf("ASK_USER", "DISPLAY_INFO", "WAIT")
+
+    /**
+     * Actions on the agent's own folder. They need no foreground/window check: they never
+     * read or act on another app. They are still confirmed with the user like every other
+     * step, so they are deliberately not in [NO_SCREEN_ACTIONS] (the set the agent skips
+     * confirmation for).
+     */
+    val AGENT_FOLDER_ACTIONS: Set<String> = setOf(
+        "AGENT_FOLDER_LIST", "AGENT_FOLDER_READ", "AGENT_FOLDER_CREATE"
+    )
 }

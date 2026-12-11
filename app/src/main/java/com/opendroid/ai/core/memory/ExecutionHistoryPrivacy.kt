@@ -12,6 +12,8 @@ object ExecutionHistoryPrivacy {
     const val REDACTED = "[REDACTED]"
     const val SENSITIVE_ACTION_DESCRIPTION = "Sensitive action"
     const val PLAN_GENERATION = "PLAN_GENERATION"
+    const val FILE_TEXT_ACTION = "AGENT_FOLDER_READ"
+    const val FILE_TEXT_PREFIX = "File text: "
 
     private val sensitiveKey = Regex(
         "(?:api[_-]?key|access[_-]?token|auth[_-]?token|token|secret|password|credential|authorization|bearer|private[_-]?key|client[_-]?secret)",
@@ -22,13 +24,35 @@ object ExecutionHistoryPrivacy {
         actionName: String,
         params: Map<String, String>
     ): Map<String, String> = params.toSortedMap().mapValues { (key, value) ->
-        if (actionName.equals("SEND_EMAIL", ignoreCase = true) || sensitiveKey.containsMatchIn(key)) {
+        val declaredSecret = ActionSchema.getAction(actionName)?.sensitiveParams?.contains(key) == true
+        if (actionName.equals("SEND_EMAIL", ignoreCase = true) || declaredSecret || sensitiveKey.containsMatchIn(key)) {
             REDACTED
         } else {
             val redacted = CrashLogRedactor.redact(value)
             if (redacted != value) REDACTED else value
         }
     }
+
+    /**
+     * What execution history keeps of an action's result. Agent-folder text is replaced
+     * with the file name and size, never the text itself.
+     */
+    fun sanitizeResult(
+        actionName: String,
+        params: Map<String, String>,
+        resultData: String?
+    ): String? {
+        if (resultData == null) return null
+        if (actionName.equals(FILE_TEXT_ACTION, ignoreCase = true)) {
+            if (resultData.startsWith(FILE_TEXT_PREFIX)) return resultData
+            return fileTextSummary(params["filename"].orEmpty(), resultData.toByteArray(Charsets.UTF_8).size)
+        }
+        return CrashLogRedactor.redact(resultData)
+    }
+
+    /** The only form of a read file that may be stored: its name and byte count. */
+    fun fileTextSummary(filename: String, bytes: Int): String =
+        FILE_TEXT_PREFIX + filename.ifBlank { "file" } + " ($bytes bytes)"
 
     fun sanitizeDescription(actionName: String, description: String): String =
         when {

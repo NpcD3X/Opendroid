@@ -32,6 +32,7 @@ import javax.inject.Singleton
 class ActionDispatcher @Inject constructor(
     private val systemActions: SystemActions,
     private val advancedControlActions: AdvancedControlActions,
+    private val agentFolderActions: AgentFolderActions,
     private val actionGuard: ActionGuard,
     private val autoMapper: ActionAutoMapper,
     private val unknownActionDao: UnknownActionDao,
@@ -96,7 +97,7 @@ class ActionDispatcher @Inject constructor(
     // Only the core handlers are registered, each wrapped by the guard. Anything else the
     // model names (or any alias of it) has no handler and is refused as an unknown action.
     private val actionsMap: Map<String, Action> = buildMap {
-        (systemActions.getActions() + advancedControlActions.getActions())
+        (systemActions.getActions() + advancedControlActions.getActions() + agentFolderActions.getActions())
             .filter { it.name in CoreActions.HANDLERS }
             .forEach { put(it.name, GuardedAction(it, actionGuard)) }
     }
