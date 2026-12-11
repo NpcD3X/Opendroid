@@ -78,6 +78,7 @@ class SettingsViewModelApiKeyTest {
         val viewModel = viewModel(gate)
 
         viewModel.updateApiKey("OpenRouter", "sk-refused")
+        pumpUntil("denial reported") { viewModel.gateMessage.value != null }
         pumpUntil("key reverted") { viewModel.llmConfig.value.apiKeys["OpenRouter"].isNullOrEmpty() }
         Thread.sleep(100)
 
