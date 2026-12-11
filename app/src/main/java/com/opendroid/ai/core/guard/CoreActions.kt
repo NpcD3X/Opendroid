@@ -42,4 +42,12 @@ object CoreActions {
     val AGENT_FOLDER_ACTIONS: Set<String> = setOf(
         "AGENT_FOLDER_LIST", "AGENT_FOLDER_READ", "AGENT_FOLDER_CREATE"
     )
+
+    /**
+     * Actions that need a fresh fingerprint for every run, on top of the user's normal
+     * step confirmation. Empty today because no core action sends, posts, deletes, pays
+     * or installs. A future action must be added here as well as to [HANDLERS]; the
+     * dispatcher/AgentLoop refuses it without the gate even if someone forgets.
+     */
+    val GATED_ACTIONS: Set<String> = emptySet()
 }

@@ -15,6 +15,8 @@ import com.opendroid.ai.core.llm.buildPlanningRequest
 import com.opendroid.ai.core.llm.prompts.AgentPrompts
 import com.opendroid.ai.core.memory.MemoryManager
 import com.opendroid.ai.core.memory.ExecutionHistoryPrivacy
+import com.opendroid.ai.core.security.BiometricGate
+import com.opendroid.ai.core.security.GateResult
 import com.opendroid.ai.data.models.ChatMessage
 import com.opendroid.ai.data.models.Plan
 import com.opendroid.ai.data.models.PlanStatus
@@ -141,6 +143,22 @@ internal fun stripMarkdownFences(raw: String): String {
  * plan is not what the gate is showing. Compare-and-set, so of two approvals racing for
  * one proposal exactly one wins, and the loser must not touch the winner's job.
  */
+/**
+ * A step in [gatedActions] may run only after the fingerprint gate allows it. A refusal is
+ * a [ActionResult.Declined] (hard stop), so the plan cannot fall back to the same action.
+ */
+internal suspend fun com.opendroid.ai.core.security.BiometricGate.refusalForGatedAction(
+    action: String,
+    gatedActions: Set<String>
+): ActionResult.Declined? {
+    if (action !in gatedActions) return null
+    return when (val result = authorize("Confirm $action")) {
+        com.opendroid.ai.core.security.GateResult.Allowed -> null
+        is com.opendroid.ai.core.security.GateResult.Denied ->
+            ActionResult.Declined(com.opendroid.ai.core.guard.ActionGuard.STOP_PREFIX + result.message)
+    }
+}
+
 internal fun claimProposedPlan(state: MutableStateFlow<AgentState>, planId: String): Boolean {
     val proposed = state.value as? AgentState.PlanProposed ?: return false
     if (proposed.plan.planId != planId) return false
@@ -365,6 +383,7 @@ class AgentLoop @Inject constructor(
     private val actionSequenceExecutor: ActionSequenceExecutor,
     private val memoryManager: MemoryManager,
     private val conversationRepository: ConversationRepository,
+    private val biometricGate: BiometricGate,
     private val reEvalEngine: dagger.Lazy<ReEvaluationEngine>
 ) : ChatAgent {
     // SupervisorJob so one failed task can't cancel the scope for every later one, and
@@ -560,6 +579,10 @@ class AgentLoop @Inject constructor(
                 }
 
                 if (!isAnsweringPendingQuestion) {
+                    // A new task gets more power, so it needs a fresh fingerprint. A reply
+                    // to an ASK_USER prompt does not: the task is already running.
+                    if (!requireGate("Start a new task", sessionId)) return@launch
+
                     // This is a genuinely new task. If some OTHER session still has an
                     // unresolved plan proposal sitting in agentState/planManager, resolve
                     // it explicitly right now, before anything below can silently
@@ -618,7 +641,7 @@ class AgentLoop @Inject constructor(
      * sent SMS.
      */
     override fun retryRequest(requestId: String, sessionId: String, context: Context) {
-        launchRetry(sessionId) {
+        launchRetry(sessionId, "Retry this task") {
             val userMsg = conversationRepository.getMessages(sessionId).first().lastOrNull {
                 it.id == requestId && it.sender == ChatMessage.Sender.USER
             }
@@ -636,12 +659,12 @@ class AgentLoop @Inject constructor(
      */
     override fun resumePlan(planId: String, sessionId: String, context: Context) {
         _chatError.value = null
-        launchRetry(sessionId) {
+        launchRetry(sessionId, "Resume this plan") {
             resumePausedPlanLocked(planId, context, sessionId)
         }
     }
 
-    private fun launchRetry(sessionId: String, body: suspend () -> Unit) {
+    private fun launchRetry(sessionId: String, reason: String, body: suspend () -> Unit) {
         val waitingSession = waitingSessionId
         if (waitingSession != null && waitingSession != sessionId) {
             abandonWaitingTask(waitingSession)
@@ -653,6 +676,8 @@ class AgentLoop @Inject constructor(
 
         val job = scope.launch {
             try {
+                if (!requireGate(reason, sessionId)) return@launch
+
                 resolveStaleProposedPlan(sessionId)
 
                 queryMutex.withLock {
@@ -880,9 +905,14 @@ class AgentLoop @Inject constructor(
      * happens: no job cancelled, no grant persisted, no step run.
      */
     override fun approveProposedPlan(context: Context, planId: String) {
-        if (!claimProposedPlan(_agentState, planId)) return
+        if (_agentState.value !is AgentState.PlanProposed) return
         currentJob?.cancel()
         val job = scope.launch {
+            val sessionId = _proposedPlanSessionId.value ?: conversationRepository.ensureCurrentSessionId()
+            // Fresh fingerprint BEFORE the claim: a denied prompt must not consume the
+            // proposal, so the user can still approve it later.
+            if (!requireGate("Approve this plan", sessionId)) return@launch
+            if (!claimProposedPlan(_agentState, planId)) return@launch
             runApprovedPlan(
                 state = _agentState,
                 failPlan = {
@@ -1094,9 +1124,18 @@ class AgentLoop @Inject constructor(
                 priorSteps = currentPlanState.steps
             )
 
-            // Execute the action dispatcher
+            // Redaction and gating use the dispatcher's canonical mapped action, not the
+            // raw plan action string — the dispatcher accepts non-canonical names.
+            val canonicalActionName = actionDispatcher.canonicalActionName(stepToExecute.action, resolvedParams)
+
+            // Execute the action dispatcher. Anything in GATED_ACTIONS needs a fresh
+            // fingerprint even before the usual per-step confirmation.
+            val gatedRefusal = biometricGate.refusalForGatedAction(
+                canonicalActionName,
+                com.opendroid.ai.core.guard.CoreActions.GATED_ACTIONS
+            )
             // Every action that touches an app waits for the user's yes first.
-            val notConfirmed = confirmEveryAction(stepToExecute, resolvedParams, sessionId)
+            val notConfirmed = gatedRefusal ?: confirmEveryAction(stepToExecute, resolvedParams, sessionId)
             var actionResult = notConfirmed ?: try {
                 var result = actionSequenceExecutor.dispatch(stepToExecute.action, resolvedParams, context)
 
@@ -1107,11 +1146,6 @@ class AgentLoop @Inject constructor(
                 android.util.Log.e("AgentLoop", "Exception executing action ${stepToExecute.action}: ${e.localizedMessage}", e)
                 ActionResult(false, null, e.localizedMessage ?: "Unknown execution error")
             }
-
-            // Redaction must be based on the dispatcher's canonical mapped action,
-            // not the raw plan action string — the dispatcher accepts non-canonical
-            // names (e.g. "EMAIL", "send-email") that still execute as SEND_EMAIL.
-            val canonicalActionName = actionDispatcher.canonicalActionName(stepToExecute.action, resolvedParams)
 
             try {
                 memoryManager.logTaskExecution(
@@ -1332,6 +1366,28 @@ class AgentLoop @Inject constructor(
             sessionId
         )
     }
+
+    /**
+     * The fingerprint gate before a task starts, is retried, resumes or is approved.
+     * A denial leaves a plain message in the chat and runs nothing; there is no retry
+     * or fallback and no cached approval.
+     */
+    private suspend fun requireGate(reason: String, sessionId: String): Boolean =
+        when (val result = biometricGate.authorize(reason)) {
+            GateResult.Allowed -> true
+            is GateResult.Denied -> {
+                val message = ChatMessage(
+                    id = UUID.randomUUID().toString(),
+                    text = result.message,
+                    sender = ChatMessage.Sender.AGENT,
+                    modelBadge = "System"
+                )
+                conversationRepository.insertMessage(sessionId, message)
+                onSpeakCallback?.invoke(result.message)
+                _agentState.value = AgentState.Idle
+                false
+            }
+        }
 
     /**
      * Asks the user to approve one action before it runs. Returns null when they said yes
