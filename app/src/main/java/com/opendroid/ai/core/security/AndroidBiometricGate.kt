@@ -95,12 +95,9 @@ class AndroidBiometricGate @Inject constructor(
         } catch (e: Exception) {
             return GateResult.Denied(FAILED_MESSAGE)
         }
-        val authenticated = when (val outcome = prompt(gateCipher.cipher, reason)) {
-            is PromptOutcome.Success -> outcome.cipher
+        when (val outcome = prompt(gateCipher.cipher, reason)) {
+            PromptOutcome.Success -> Unit
             is PromptOutcome.Denied -> return GateResult.Denied(outcome.message)
-        }
-        if (!gateCipher.applyAadAfterAuthentication(authenticated)) {
-            return GateResult.Denied(FAILED_MESSAGE)
         }
         val token = ByteArray(TOKEN_BYTES).also { random.nextBytes(it) }
         return try {
@@ -127,12 +124,9 @@ class AndroidBiometricGate @Inject constructor(
             return GateResult.Denied(FAILED_MESSAGE)
         }
 
-        val authenticated = when (val outcome = prompt(gateCipher.cipher, reason)) {
-            is PromptOutcome.Success -> outcome.cipher
+        when (val outcome = prompt(gateCipher.cipher, reason)) {
+            PromptOutcome.Success -> Unit
             is PromptOutcome.Denied -> return GateResult.Denied(outcome.message)
-        }
-        if (!gateCipher.applyAadAfterAuthentication(authenticated)) {
-            return GateResult.Denied(FAILED_MESSAGE)
         }
 
         return try {
@@ -154,9 +148,7 @@ class AndroidBiometricGate @Inject constructor(
                 val cancellation = android.os.CancellationSignal()
                 val callback = object : BiometricPrompt.AuthenticationCallback() {
                     override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                        if (continuation.isActive) {
-                            continuation.resume(PromptOutcome.Success(result.cryptoObject?.cipher ?: cipher))
-                        }
+                        if (continuation.isActive) continuation.resume(PromptOutcome.Success)
                     }
 
                     override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
@@ -266,7 +258,7 @@ class AndroidBiometricGate @Inject constructor(
     }
 
     private sealed interface PromptOutcome {
-        data class Success(val cipher: Cipher) : PromptOutcome
+        data object Success : PromptOutcome
         data class Denied(val message: String) : PromptOutcome
     }
 

@@ -73,12 +73,15 @@ class BiometricGateSourceGuardTest {
         assertTrue(!gate.contains("java.lang.reflect"))
     }
 
-    @Test fun `both cipher directions go through the one AAD helper`() {
+    @Test fun `both cipher directions go through one helper and use no AAD`() {
         val gate = File(ai, "core/security/AndroidBiometricGate.kt").readText()
+        val helper = File(ai, "core/security/GateCipher.kt").readText()
 
         assertTrue(gate.contains("GateCipher.create(Cipher.ENCRYPT_MODE"))
         assertTrue(gate.contains("GateCipher.create(Cipher.DECRYPT_MODE"))
-        assertTrue(gate.contains("applyAadAfterAuthentication"))
+        assertTrue(!gate.contains("updateAAD"))
+        assertTrue(!helper.contains("updateAAD"))
+        assertTrue(!gate.contains("applyAadAfterAuthentication"))
     }
 
     @Test fun `API 26 and 27 are denied and the key needs per-use authentication`() {

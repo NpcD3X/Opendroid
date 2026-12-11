@@ -25,9 +25,9 @@ damage. No PIN, pattern or password fallback.
     and refuses specifically for no hardware, no enrollment, only weak biometrics, unavailable
     or a security update that leaves only weak. API 28–29 are **denied** because the platform
     cannot check strength; API 26–27 are denied as unsupported.
-  - Both encrypt and decrypt ciphers are built by one helper (`GateCipher`) that applies the
-    same AAD. If Keystore refuses `updateAAD` before authentication, the AAD is applied to the
-    authenticated cipher returned in `AuthenticationResult.cryptoObject` before `doFinal`.
+  - Both encrypt and decrypt ciphers are built by one helper (`GateCipher`) with no AAD.
+    The protection is the key's per-use fingerprint requirement and enrollment invalidation;
+    AAD is not used.
   - Cancel, failure, lockout, no enrollment, no foreground activity and any exception are
     `Denied`; nothing falls back.
   - **Changed fingerprints:** the key is invalidated. Gated actions stay denied with:
@@ -77,8 +77,7 @@ be added there and is refused without the gate.
   against the project's `compileSdk 36` SDK stubs in CI (`compileDebugKotlin`, Lint and R8);
   the API references used are the platform ones, not androidx.
 - A JVM `GateCipherTest` runs the same cipher helper with a plain software AES-GCM key:
-  round trip, changed AAD fails, changed token fails, and a cipher that skipped the helper AAD
-  cannot be read back.
+  encrypt/decrypt round trip works and a changed token fails.
 - `GateAvailabilityTest` covers the result-code-to-message mapping; `GateSetupPolicyTest`
   covers create-then-decrypt and “never recreate”.
 - Logic paths above are unit-tested with the fake; the gate's refusal semantics and the
@@ -94,8 +93,8 @@ be added there and is refused without the gate.
   compiled for all API levels but not run on Android 9.
 - The availability diagnostics come from `canAuthenticate`; a real “weak only” sensor and the
   security-update case are not available on CI.
-- The `updateAAD`-after-authentication branch is tested with software ciphers, not with the
-  Keystore’s refusal (which needs a real device).
+- The cipher helper is tested with software AES-GCM, not with the Keystore-bound cipher on a
+  device.
 - Type, model and provider behaviour are unchanged. The connection test still spends one
   request after the gate allows it.
 
