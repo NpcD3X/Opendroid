@@ -35,11 +35,11 @@ object UntrustedText {
                 val keep = when {
                     ch == '\n' || ch == '\t' -> true
                     ch.isISOControl() -> false
-                    ch in '​'..'‏' -> false
-                    ch in '‪'..'‮' -> false
-                    ch in '⁠'..'⁤' -> false
-                    ch in '⁦'..'⁩' -> false
-                    ch == '﻿' -> false
+                    ch in '\u200B'..'\u200F' -> false
+                    ch in '\u202A'..'\u202E' -> false
+                    ch in '\u2060'..'\u2064' -> false
+                    ch in '\u2066'..'\u2069' -> false
+                    ch == '\uFEFF' -> false
                     else -> true
                 }
                 if (keep) append(ch)

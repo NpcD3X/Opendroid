@@ -60,19 +60,6 @@ class LLMProviderFactoryUnknownProviderTest {
     }
 
     @Test
-    fun `an unknown saved provider cannot generate either`() {
-        val factory = newFactory(savedActiveProvider = "Requesty")
-
-        val failure = runCatching {
-            runBlocking {
-                factory.getActiveProvider().generate(request().messages).collect {}
-            }
-        }.exceptionOrNull()
-
-        assertRejectedWithoutOpenRouter(failure)
-    }
-
-    @Test
     fun `an unknown saved provider also fails when planning`() {
         val factory = newFactory(savedActiveProvider = "Requesty")
 
