@@ -313,7 +313,7 @@ class ChatViewModelTaskAttributionTest {
             activeTaskSessionId.value = explicitSessionId
         }
 
-        override fun approveProposedPlan(context: Context, planId: String, grantActions: Set<String>) {
+        override fun approveProposedPlan(context: Context, planId: String) {
             proposedPlanSessionId.value = null
             agentState.value = AgentState.Thinking
         }
@@ -340,7 +340,6 @@ class ChatViewModelTaskAttributionTest {
             dismissCalls++
         }
         override fun rejectProposedPlan() = Unit
-        override fun forgetSession(sessionId: String) = Unit
 
         private fun plan() = Plan(
             planId = "p1",
