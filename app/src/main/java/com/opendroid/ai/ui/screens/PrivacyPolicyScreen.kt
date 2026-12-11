@@ -111,12 +111,11 @@ fun PrivacyPolicyScreen(
                 PolicySection(
                     title = "2. DATA COLLECTION",
                     content = "OpenDroid processes the following data locally on your device:\n\n" +
-                            "• Voice commands and text queries you provide\n" +
-                            "• Device state information (battery level, WiFi status, connectivity)\n" +
-                            "• Contact names for resolving communication actions\n" +
-                            "• Conversation history for context-aware responses\n" +
-                            "• User preferences and semantic memory facts you share\n\n" +
-                            "All data is stored in a local Room database on your device. No data is collected by the OpenDroid developers."
+                            "• The text requests you type\n" +
+                            "• Conversation history for context-aware replies\n" +
+                            "• Plain-text files you ask the agent to keep in its own folder\n" +
+                            "• The local action log (last 30 days, no screen or file text)\n\n" +
+                            "All data is stored on the device. No data is collected by the OpenDroid developers."
                 )
             }
 
@@ -124,11 +123,10 @@ fun PrivacyPolicyScreen(
             item {
                 PolicySection(
                     title = "3. THIRD-PARTY LLM PROVIDERS",
-                    content = "OpenDroid sends your queries to the LLM provider you configure (e.g., Google Gemini, OpenAI, Anthropic, Groq, etc.) " +
-                            "to generate responses and action plans. Each provider has its own privacy policy governing how they handle your data.\n\n" +
-                            "• Your API keys are stored locally on your device and are never transmitted to OpenDroid servers.\n" +
-                            "• Query data sent to LLM providers is subject to their respective privacy policies.\n" +
-                            "• You can switch providers or use local models (Ollama) at any time to keep data fully on-device."
+                    content = "OpenDroid sends requests through OpenRouter only, using the model and providers pinned in the app, " +
+                            "with zero data retention requested. OpenRouter and its upstream providers have their own privacy policies.\n\n" +
+                            "• Your OpenRouter key is stored locally, encrypted with Android Keystore, and never sent to OpenDroid servers.\n" +
+                            "• Page and file text sent to the model is fenced as untrusted data and is not stored in the plan or task history."
                 )
             }
 
@@ -136,16 +134,12 @@ fun PrivacyPolicyScreen(
             item {
                 PolicySection(
                     title = "4. DEVICE PERMISSIONS",
-                    content = "OpenDroid requests the following permissions to function:\n\n" +
-                            "• Microphone — For voice command input\n" +
-                            "• Accessibility Service — For automating app interactions (WhatsApp, etc.)\n" +
-                            "• Contacts — For resolving contact names to phone numbers\n" +
-                            "• Phone — For placing calls\n" +
-                            "• SMS — For sending text messages\n" +
-                            "• Camera — For taking photos/flashlight control\n" +
-                            "• Storage — For file management actions\n" +
-                            "• Location — For weather and directions features\n\n" +
-                            "All permissions are optional. Features requiring ungranted permissions will gracefully degrade or prompt you."
+                    content = "OpenDroid requests only what it uses:\n\n" +
+                            "• Internet and network state — to reach OpenRouter\n" +
+                            "• Accessibility Service — to read and act inside Firefox only\n" +
+                            "• Notifications and foreground service — to show that a task is running\n" +
+                            "• Biometric — for the fingerprint gate\n\n" +
+                            "There is no microphone, camera, contacts, SMS, telephony, calendar, location, storage, usage-stats, write-settings or all-packages permission."
                 )
             }
 
@@ -153,8 +147,7 @@ fun PrivacyPolicyScreen(
             item {
                 PolicySection(
                     title = "4b. ACCESSIBILITY SERVICE",
-                    content = "OpenDroid uses Android Accessibility Service to automate app interactions " +
-                            "(such as sending WhatsApp messages) when you explicitly request it.\n\n" +
+                    content = "OpenDroid uses Android Accessibility Service to read and act inside Firefox when you explicitly request it.\n\n" +
                             "The Accessibility Service:\n\n" +
                             "• Only activates when you enable it in Android Settings\n" +
                             "• Only acts when you give OpenDroid a command\n" +
@@ -174,7 +167,6 @@ fun PrivacyPolicyScreen(
                     content = "• All conversation history, memory facts, and task logs are stored in a local SQLite database on your device.\n" +
                             "• Memory entries support time-to-live (TTL) and are automatically cleaned on expiration.\n" +
                             "• Execution history remains until you clear it from System Logs or uninstall the app.\n" +
-                            "• Saving a completed task as a macro is an explicit user action; API keys, tokens, passwords, and recognized credentials are replaced with [REDACTED] before recording.\n" +
                             "• You can clear any memory type (Working, Episodic, Semantic, Procedural) from the Memory screen.\n" +
                             "• Uninstalling the app removes all stored data permanently."
                 )
@@ -231,7 +223,7 @@ fun PrivacyPolicyScreen(
                 PolicySection(
                     title = "10. CONTACT",
                     content = "If you have questions about this privacy policy or OpenDroid's data practices, " +
-                            "please open an issue on our GitHub repository (JMAN730/opendroid) or reach the development team on Discord."
+                            "please open an issue on the GitHub repository (NpcD3X/Opendroid)."
                 )
             }
         }

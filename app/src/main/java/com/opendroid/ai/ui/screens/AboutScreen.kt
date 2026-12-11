@@ -158,12 +158,12 @@ fun AboutScreen(
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "OpenDroid is an advanced autonomous AI assistant that runs directly on your Android device. " +
-                                    "It can understand natural language commands, create multi-step execution plans, and automate " +
-                                    "virtually any task on your phone — from sending messages and making calls to controlling " +
-                                    "system settings and managing files.\n\n" +
-                                    "Powered by your choice of LLM provider (Gemini, OpenAI, Claude, Groq, local Ollama, and more), " +
-                                    "OpenDroid combines intelligent planning with real device automation through Android's Accessibility framework.",
+                            text = "OpenDroid is an AI assistant that runs on your Android phone. It plans a short task, " +
+                                    "asks you before every step, and can act only inside Firefox (tapping, typing and reading " +
+                                    "the page) plus a private agent folder of plain-text notes.\n\n" +
+                                    "It uses OpenRouter only, through the model and providers pinned in the app. A fingerprint " +
+                                    "is required before a task starts, before a plan is approved, and before settings or the key " +
+                                    "can be changed. Every step is confirmed, logged locally for 30 days, and stopped by a visible stop button.",
                             fontSize = 13.sp,
                             color = TextPrimary,
                             lineHeight = 20.sp
@@ -190,14 +190,12 @@ fun AboutScreen(
                         )
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        FeatureItem(Icons.Default.Chat, "Natural Language Control", "Speak or type commands in plain English")
-                        FeatureItem(Icons.Default.List, "Multi-Step Planning", "Automatically breaks complex tasks into executable steps")
-                        FeatureItem(Icons.Default.Star, "Persistent Memory", "Remembers your preferences across sessions")
-                        FeatureItem(Icons.Default.Build, "Custom Macros", "Record and replay complex workflows")
-                        FeatureItem(Icons.Default.Accessibility, "App Automation", "Controls other apps via Accessibility Service")
-                        FeatureItem(Icons.Default.Settings, "System Control", "WiFi, Bluetooth, flashlight, volume, and more")
-                        FeatureItem(Icons.Default.Call, "Communication", "WhatsApp, calls, SMS, email — hands-free")
-                        FeatureItem(Icons.Default.Lock, "Privacy-First", "All data stays on your device")
+                        FeatureItem(Icons.Default.Chat, "Natural Language Control", "Type a task in plain words")
+                        FeatureItem(Icons.Default.List, "Multi-Step Planning", "Breaks a task into short, confirmed steps")
+                        FeatureItem(Icons.Default.Accessibility, "Firefox Automation", "Taps, types and reads only inside Firefox")
+                        FeatureItem(Icons.Default.Star, "Agent Folder", "Keeps plain-text notes in one private folder")
+                        FeatureItem(Icons.Default.Lock, "Fingerprint Gate", "A fresh fingerprint for tasks, approvals and settings")
+                        FeatureItem(Icons.Default.Build, "Local Action Log", "Last 30 days, view-only, never screen text")
                     }
                 }
             }
@@ -309,7 +307,7 @@ fun AboutScreen(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "github.com/JMAN730/opendroid",
+                            text = "github.com/NpcD3X/Opendroid",
                             fontSize = 13.sp,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.SemiBold,

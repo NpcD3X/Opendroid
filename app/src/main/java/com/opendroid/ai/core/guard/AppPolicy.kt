@@ -65,7 +65,8 @@ object AppPolicy {
         "com.google.android.inputmethod.latin",
         "com.huawei.android.launcher",
         "com.android.launcher3",
-        // This app itself (current id and the namespace; plan PR 8 adds the new id).
+        // This app itself: the new install id, the old ids and the namespace.
+        "com.npcd3x.opendroid",
         "com.opendroid.aiagent",
         "com.opendroid.ai"
     ).map { it.trim() }.toSet()
