@@ -95,6 +95,38 @@ class ActionGuardTest {
         assertTrue(g.run("CLICK_TEXT", emptyMap()) { ActionResult(false, null, "not found") } is ActionResult.Failure)
     }
 
+    @Test fun `agent folder actions log the file and size, never the text`() = runBlocking {
+        val dir = tmp.newFolder()
+        val store = ActionLogStore(dir, System::currentTimeMillis)
+        val g = ActionGuard(store).also { it.gate = { allowed } }
+        val secret = "my-secret-note"
+
+        g.run("AGENT_FOLDER_CREATE", mapOf("filename" to "notes.txt", "content" to secret)) {
+            ActionResult.Success(
+                mapOf(
+                    "message" to "Created notes.txt (${secret.length} bytes).",
+                    "filename" to "notes.txt",
+                    "bytes" to secret.length.toString()
+                )
+            )
+        }
+        g.run("AGENT_FOLDER_READ", mapOf("filename" to "notes.txt")) {
+            ActionResult.Success(
+                mapOf(
+                    "message" to secret,
+                    "filename" to "notes.txt",
+                    "bytes" to secret.length.toString()
+                )
+            )
+        }
+
+        val text = dir.listFiles()!!.joinToString { it.readText() }
+        assertTrue(text.contains("AGENT_FOLDER_CREATE"))
+        assertTrue(text.contains("AGENT_FOLDER_READ"))
+        assertTrue(text.contains("file=notes.txt bytes=${secret.length}"))
+        assertFalse(text.contains("secret"))
+    }
+
     @Test fun `typed text is logged as a count, never the text`() = runBlocking {
         val dir = tmp.newFolder()
         val store = ActionLogStore(dir, System::currentTimeMillis)

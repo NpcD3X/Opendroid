@@ -39,6 +39,8 @@ object PlanApprovalSummary {
         val params = if (mapping.mappedAction != null) mapping.mappedParams else step.params
         val recipients = RECIPIENT_KEYS.mapNotNull { params[it]?.takeIf(String::isNotBlank) }.distinct()
         val path = PATH_KEYS.firstNotNullOfOrNull { params[it]?.takeIf(String::isNotBlank) }
+        // Agent-folder steps name the file only; the content is never put on the card.
+        val fileName = params["filename"]?.takeIf(String::isNotBlank)
         // MOVE_FILE, COPY_FILE and ZIP_FILES read sourcePath and destPath/zipFilePath; UNZIP_FILE
         // reads zipFilePath and destDirPath. "from" and "to" keep the two ends apart.
         val zip = params["zipFilePath"]?.takeIf(String::isNotBlank)
@@ -50,6 +52,7 @@ object PlanApprovalSummary {
         val amount = params["amount"]?.takeIf(String::isNotBlank)
         return buildString {
             append(actionLabel(action))
+            if (fileName != null) append(" ").append(value(fileName, steps))
             if (recipients.isNotEmpty()) append(" to ").append(recipients.joinToString(" or ") { value(it, steps) })
             if (path != null) append(" ").append(value(path, steps))
             if (source != null) append(" from ").append(value(source, steps))

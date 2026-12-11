@@ -145,16 +145,23 @@ internal fun buildReEvalInput(
     remainingSteps: List<PlanStep>
 ): String {
     fun plain(steps: List<PlanStep>) = steps.map { it.copy(result = null, error = null) }
-    val outcomes = (completedSteps + failedSteps).joinToString("\n") { step ->
+    val outcomeSteps = completedSteps + failedSteps
+    val outcomes = outcomeSteps.joinToString("\n") { step ->
         "${step.stepId} ${step.status}: " +
             (step.result ?: step.error ?: "(nothing)").lines().joinToString(" ")
+    }
+    // A file the agent read is third-party text like a page, so it carries its own label.
+    val source = if (outcomeSteps.any { it.action.equals("AGENT_FOLDER_READ", ignoreCase = true) }) {
+        "file text"
+    } else {
+        "step results"
     }
     return listOf(
         "Goal: ${UntrustedText.sanitize(originalGoal, 500)}",
         "Completed steps:\n" + UntrustedText.fence("plan steps", reEvalJson.encodeToString(plain(completedSteps))),
         "Failed steps:\n" + UntrustedText.fence("plan steps", reEvalJson.encodeToString(plain(failedSteps))),
         "Remaining steps:\n" + UntrustedText.fence("plan steps", reEvalJson.encodeToString(plain(remainingSteps))),
-        "What happened in each finished step:\n" + UntrustedText.fence("step results", outcomes)
+        "What happened in each finished step:\n" + UntrustedText.fence(source, outcomes)
     ).joinToString("\n\n")
 }
 

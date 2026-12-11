@@ -144,6 +144,22 @@ class PlanApprovalSummaryTest {
     }
 
     @Test
+    fun `agent folder steps name the file but never its content`() {
+        val plan = validated.copy(
+            steps = listOf(
+                step("s1", 1, "AGENT_FOLDER_READ", mapOf("filename" to "notes.txt")),
+                step("s2", 2, "AGENT_FOLDER_CREATE", mapOf("filename" to "daily.md", "content" to "private text"))
+            )
+        )
+
+        assertEquals(
+            listOf("Agent folder read notes.txt", "Agent folder create daily.md"),
+            PlanApprovalSummary.stepLines(plan)
+        )
+        assertFalse(PlanApprovalSummary.spokenPrompt(plan).contains("private text"))
+    }
+
+    @Test
     fun `file operations name both ends`() {
         val plan = validated.copy(
             steps = listOf(

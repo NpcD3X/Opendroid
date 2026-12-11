@@ -61,6 +61,15 @@ class AgentFolderSourceGuardTest {
         }
     }
 
+    @Test fun `file text is badged and kept out of memory and history`() {
+        val loop = code(File(ai, "core/agent/AgentLoop.kt"))
+
+        assertTrue(loop.contains("\"File text\""))
+        assertTrue(loop.contains("badge != \"Page text\" && badge != \"File text\""))
+        assertTrue(loop.contains("ExecutionHistoryPrivacy.sanitizeResult"))
+        assertTrue(code(File(ai, "core/agent/ReEvaluationEngine.kt")).contains("\"file text\""))
+    }
+
     @Test fun `the folder actions are the only names the dispatcher can reach`() {
         val actions = code(File(ai, "actions/AgentFolderActions.kt"))
         val names = Regex("override val name: String = \"([A-Z_]+)\"")

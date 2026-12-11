@@ -1124,7 +1124,11 @@ class AgentLoop @Inject constructor(
                     actionType = stepToExecute.action,
                     params = ExecutionHistoryPrivacy.sanitizeParams(canonicalActionName, resolvedParams),
                     success = actionResult.success,
-                    resultData = actionResult.data?.let(com.opendroid.ai.core.crash.CrashLogRedactor::redact),
+                    resultData = ExecutionHistoryPrivacy.sanitizeResult(
+                        canonicalActionName,
+                        resolvedParams,
+                        actionResult.data
+                    ),
                     errorMessage = actionResult.error?.let(com.opendroid.ai.core.crash.CrashLogRedactor::redact)
                 )
             } catch (e: CancellationException) {
@@ -1510,15 +1514,22 @@ class AgentLoop @Inject constructor(
         preferredError: String? = null
     ) {
         var fromPage = false
+        var fromFile = false
         val summaryText = if (isSuccess) {
-            // Step results are text read from the screen, so a summary that repeats them is
-            // marked as page text and is fenced whenever it is shown to the model again.
+            // Step results are text read from the screen or a file, so a summary that repeats
+            // them is badged "Page text" or "File text" and is fenced whenever it is shown to
+            // the model again.
             val stepSummaries = plan.steps
                 .filter { it.status == StepStatus.COMPLETED && !it.result.isNullOrBlank() }
                 .mapNotNull { step ->
                     val result = step.result ?: return@mapNotNull null
                     when {
-                        result.length > 5 && !result.startsWith("{") -> result
+                        result.length > 5 && !result.startsWith("{") -> {
+                            if (step.action.equals(ExecutionHistoryPrivacy.FILE_TEXT_ACTION, ignoreCase = true)) {
+                                fromFile = true
+                            }
+                            result
+                        }
                         else -> null
                     }
                 }
@@ -1543,7 +1554,12 @@ class AgentLoop @Inject constructor(
             userFacingError ?: humanizeFailure(plan.goal)
         }
 
-        speakAndSaveMessage(summaryText, sessionId, badge = if (fromPage) "Page text" else "System")
+        val badge = when {
+            fromFile -> "File text"
+            fromPage -> "Page text"
+            else -> "System"
+        }
+        speakAndSaveMessage(summaryText, sessionId, badge = badge)
     }
 
     private suspend fun speakAndSaveMessage(summaryText: String, sessionId: String, badge: String = "System") {
@@ -1553,8 +1569,8 @@ class AgentLoop @Inject constructor(
             sender = ChatMessage.Sender.AGENT,
             modelBadge = badge
         )
-        // Page text is not copied into long-term memory.
-        if (badge != "Page text") memoryManager.storeMessage(assistantMsg, sessionId)
+        // Text read from a page or a file is not copied into long-term memory.
+        if (badge != "Page text" && badge != "File text") memoryManager.storeMessage(assistantMsg, sessionId)
         conversationRepository.insertMessage(sessionId, assistantMsg)
 
         _agentState.value = AgentState.Speaking(summaryText)
