@@ -1,5 +1,6 @@
 package com.opendroid.ai.core.security
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
@@ -38,6 +39,10 @@ import kotlin.coroutines.resume
  * and stops. It never deletes, recreates or re-confirms the key; only clearing the app's
  * data sets it up again.
  */
+// NewApi/PrivateApi: the prompt class and its nested types exist only from API 28, and
+// API 36 changed the prompt shape; every use is behind the MIN_API check and reflection.
+// ApplySharedPref/UseKtx: the token must be durably written before the action is allowed.
+@SuppressLint("NewApi", "PrivateApi", "ApplySharedPref", "UseKtx")
 @Singleton
 class AndroidBiometricGate @Inject constructor(
     @ApplicationContext private val context: Context,
