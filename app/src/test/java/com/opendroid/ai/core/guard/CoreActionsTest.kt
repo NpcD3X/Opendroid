@@ -6,10 +6,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CoreActionsTest {
-    @Test fun `the core set is exactly open app, click, type, scroll, enter, read screen, wait, ask, chat`() {
+    @Test fun `the core set is exactly open app, click, type, scroll, enter, read screen, wait, ask, chat, folder`() {
         assertEquals(
             setOf("OPEN_APP", "CLICK_TEXT", "CLICK_ID", "TYPE_TEXT", "SCROLL", "PRESS_ENTER",
-                "GET_SCREEN_TEXT", "WAIT", "ASK_USER", "DISPLAY_INFO"),
+                "GET_SCREEN_TEXT", "WAIT", "ASK_USER", "DISPLAY_INFO",
+                "AGENT_FOLDER_LIST", "AGENT_FOLDER_READ", "AGENT_FOLDER_CREATE"),
             CoreActions.HANDLERS
         )
     }
@@ -25,10 +26,30 @@ class CoreActionsTest {
             .forEach { assertTrue(it, !ActionSchema.isValid(it)) }
     }
 
-    @Test fun `screen and no-screen groups cover every handler except open app`() {
+    @Test fun `every handler is in exactly one group, except open app which needs no group`() {
+        val screen = CoreActions.SCREEN_ACTIONS
+        val noScreen = CoreActions.NO_SCREEN_ACTIONS
+        val folder = CoreActions.AGENT_FOLDER_ACTIONS
+
+        // No handler may be in two groups, so a step can never be both gated and skipped.
+        assertEquals(emptySet<String>(), screen.intersect(noScreen))
+        assertEquals(emptySet<String>(), screen.intersect(folder))
+        assertEquals(emptySet<String>(), noScreen.intersect(folder))
+
+        // Every handler is accounted for: OPEN_APP is the one special case (it is confirmed
+        // but has no screen gate of its own).
+        assertEquals(CoreActions.HANDLERS, screen + noScreen + folder + "OPEN_APP")
+    }
+
+    @Test fun `agent folder actions need no foreground check but are still confirmed`() {
         assertEquals(
-            CoreActions.HANDLERS - "OPEN_APP",
-            CoreActions.SCREEN_ACTIONS + CoreActions.NO_SCREEN_ACTIONS
+            setOf("AGENT_FOLDER_LIST", "AGENT_FOLDER_READ", "AGENT_FOLDER_CREATE"),
+            CoreActions.AGENT_FOLDER_ACTIONS
         )
+        // No window gate: they never read or act on another app.
+        assertEquals(emptySet<String>(), CoreActions.AGENT_FOLDER_ACTIONS.intersect(CoreActions.SCREEN_ACTIONS))
+        // NO_SCREEN_ACTIONS is what confirmEveryAction skips. Folder steps must not be in it,
+        // so every one of them asks the user first, like any other step.
+        assertEquals(emptySet<String>(), CoreActions.AGENT_FOLDER_ACTIONS.intersect(CoreActions.NO_SCREEN_ACTIONS))
     }
 }

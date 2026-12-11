@@ -54,6 +54,13 @@ class ActionGuardTest {
         listOf("ASK_USER", "DISPLAY_INFO", "WAIT").forEach { assertTrue(it, g.run(it, emptyMap()) { ok() }.success) }
     }
 
+    @Test fun `agent folder actions need no foreground check`() = runBlocking {
+        val g = guard { blocked }
+        CoreActions.AGENT_FOLDER_ACTIONS.forEach { action ->
+            assertTrue(action, g.run(action, emptyMap()) { ok("folder") }.success)
+        }
+    }
+
     @Test fun `stop switch blocks everything until the next task`() = runBlocking {
         val g = guard { allowed }
         g.stop()
