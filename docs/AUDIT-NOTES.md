@@ -194,3 +194,4 @@ Today the list is Firefox only. The never-list stays in force either way.
 - `PhoneSafetySourceGuardTest`: only the "next class" boundary markers changed (`AskUserAction`, `ScrollAction`) because the classes after them were deleted; assertions unchanged.
 - `MemoryTestFakes.kt`: shared in-memory fakes that used to live inside the deleted habit-engine test.
 - New: `UntrustedTextTest`, `AgentPromptsTest`, `PromptInjectionTest`, `AutoApproveRemovedGuardTest`.
+- `StorageWorkspaceProviderTest`: removed the test that ran WRITE/READ/LIST/DELETE_FILE through `AdvancedControlActions` (those handlers are deleted; the file actions return in the agent-folder PR with a narrower design).
