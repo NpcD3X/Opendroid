@@ -187,7 +187,7 @@ fun TermsOfUseScreen(
             item {
                 PolicySection(
                     title = "9. CONTACT",
-                    content = "For questions about these Terms of Use, please open an issue on our GitHub repository (JMAN730/opendroid) or reach the development team on Discord."
+                    content = "For questions about these Terms of Use, please open an issue on the GitHub repository (NpcD3X/Opendroid)."
                 )
             }
         }

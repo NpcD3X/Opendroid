@@ -100,65 +100,57 @@ fun HelpCenterScreen(
                 PolicySection(
                     title = "GETTING STARTED",
                     content = "1. Launch OpenDroid and complete the onboarding setup\n" +
-                            "2. Grant the requested permissions (microphone, accessibility, etc.)\n" +
-                            "3. Go to Settings and enter your LLM provider API key\n" +
-                            "4. Start talking or typing commands!\n\n" +
-                            "Tip: Google Gemini is the default provider. Get a free API key at ai.google.dev"
+                            "2. Enable the OpenDroid Accessibility Service in Android Settings\n" +
+                            "3. Open Settings, confirm with your fingerprint, and enter your OpenRouter key\n" +
+                            "4. Type a task, approve the plan, and approve each step\n\n" +
+                            "Only Firefox is automated. Everything else is refused by the app's app list."
                 )
             }
 
             item {
                 PolicySection(
-                    title = "VOICE COMMANDS",
-                    content = "OpenDroid listens for the wake word \"Hey OpenDroid\" when the app is running.\n\n" +
-                            "Examples of what you can say:\n\n" +
-                            "• \"Send a WhatsApp message to Mom saying I'll be late\"\n" +
-                            "• \"Set an alarm for 7 AM tomorrow\"\n" +
-                            "• \"Turn on the flashlight\"\n" +
-                            "• \"What's the weather like today?\"\n" +
-                            "• \"Play some music on Spotify\"\n" +
-                            "• \"Call John\"\n" +
-                            "• \"Take a photo\""
+                    title = "HOW TASKS WORK",
+                    content = "Type a request. The app plans a short task inside Firefox, shows you the plan, and asks before every step.\n\n" +
+                            "Examples:\n\n" +
+                            "• \"Search for today's weather in Firefox\"\n" +
+                            "• \"Open the site and find the contact page\"\n" +
+                            "• \"Save a note called shopping.txt with milk and eggs\"\n" +
+                            "• \"Read shopping.txt back to me\"\n\n" +
+                            "A fingerprint is required to start a task and to approve a plan. Refusing either runs nothing."
                 )
             }
 
             item {
                 PolicySection(
                     title = "SETTING UP API KEYS",
-                    content = "OpenDroid needs an LLM API key to generate responses:\n\n" +
-                            "1. Go to Settings → Provider API Keys\n" +
-                            "2. Enter your API key for the provider you want to use\n" +
-                            "3. Select that provider from the \"Active Brain Provider\" dropdown\n\n" +
-                            "Supported providers:\n" +
-                            "• Google Gemini (recommended for beginners)\n" +
-                            "• OpenAI (GPT-4, GPT-3.5)\n" +
-                            "• Anthropic Claude\n" +
-                            "• Groq (fast inference)\n" +
-                            "• Mistral AI, OpenRouter, Together AI, Cohere, DeepSeek, Opencode-Go\n" +
-                            "• Ollama (fully local, no API key needed)"
+                    content = "OpenDroid sends requests through OpenRouter only, using the fixed model and providers shown in Settings.\n\n" +
+                            "1. Confirm with your fingerprint\n" +
+                            "2. Enter your OpenRouter API key\n" +
+                            "3. Wait for the save (about one second after typing stops)\n\n" +
+                            "The key is encrypted with Android Keystore. Changing or clearing it needs a fresh fingerprint."
                 )
             }
 
             item {
                 PolicySection(
                     title = "ACCESSIBILITY SERVICE",
-                    content = "The Accessibility Service lets OpenDroid tap buttons and type in other apps (e.g., sending WhatsApp messages automatically).\n\n" +
+                    content = "The Accessibility Service lets OpenDroid read and act on Firefox only.\n\n" +
                             "To enable it:\n" +
                             "1. Go to Android Settings → Accessibility\n" +
                             "2. Find \"OpenDroid\" in Installed Services\n" +
                             "3. Toggle it ON\n\n" +
-                            "Note: This is optional. Without it, OpenDroid will still open apps but may need you to tap the final \"Send\" button."
+                            "If any other app, the notification shade, a system dialog or an overlay is in front, the agent stops and reads nothing."
                 )
             }
 
             item {
                 PolicySection(
-                    title = "MACROS & AUTOMATION",
-                    content = "You can create macros to run multiple actions in sequence:\n\n" +
-                            "• Go to the Macros tab\n" +
-                            "• Create a new macro with a name and list of steps\n" +
-                            "• Schedule macros with cron expressions for timed automation\n\n" +
-                            "Example: Create a \"Good Morning\" macro that turns on lights, reads the weather, and plays your favorite playlist."
+                    title = "AGENT FOLDER",
+                    content = "The agent has one flat, private folder for plain-text files:\n\n" +
+                            "• List the files and their sizes\n" +
+                            "• Read one .txt or .md file (at most 64 KB)\n" +
+                            "• Create a new file; it never overwrites, deletes or renames\n\n" +
+                            "Page and file text that reaches the model is fenced as untrusted data and never stored in the plan or task history."
                 )
             }
 
@@ -178,11 +170,11 @@ fun HelpCenterScreen(
                 PolicySection(
                     title = "TROUBLESHOOTING",
                     content = "\"OpenDroid isn't responding\"\n" +
-                            "→ Check that your API key is valid and the provider is reachable.\n\n" +
-                            "\"Voice commands don't work\"\n" +
-                            "→ Make sure microphone permission is granted and the service is running.\n\n" +
-                            "\"WhatsApp messages aren't sending automatically\"\n" +
-                            "→ Enable the Accessibility Service in Android Settings.\n\n" +
+                            "→ Check that your OpenRouter key is valid and the phone has internet.\n\n" +
+                            "\"The agent stops instead of acting\"\n" +
+                            "→ Firefox must be the only app in front, with no dialog, shade or overlay showing.\n\n" +
+                            "\"The fingerprint gate refuses everything\"\n" +
+                            "→ If your fingerprints changed, the gate locks on purpose; clear the app's data to set it up again.\n\n" +
                             "\"App crashes on startup\"\n" +
                             "→ Clear app data and re-enter your settings. Your API keys are encrypted and will need to be re-entered."
                 )
@@ -191,10 +183,9 @@ fun HelpCenterScreen(
             item {
                 PolicySection(
                     title = "CONTACT & SUPPORT",
-                    content = "• GitHub: Report bugs and request features at github.com/JMAN730/opendroid\n" +
-                            "• Discord: Join our community for live help and discussion\n" +
-                            "• Security: Report vulnerabilities privately at github.com/JMAN730/opendroid/security/advisories/new, not in public issues or Discord\n\n" +
-                            "OpenDroid is open-source and community-driven. We welcome contributions!"
+                    content = "• GitHub: github.com/NpcD3X/Opendroid\n" +
+                            "• Security: report vulnerabilities privately through GitHub's security advisories on that repository, not in a public issue.\n\n" +
+                            "OpenDroid is open source; contributions and bug reports are welcome."
                 )
             }
         }

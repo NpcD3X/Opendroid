@@ -32,7 +32,7 @@ class AppPolicyTest {
         "com.huawei.android.launcher", "com.android.launcher3"
     )
 
-    private val ownPackages = listOf("com.opendroid.aiagent", "com.opendroid.ai")
+    private val ownPackages = listOf("com.npcd3x.opendroid", "com.opendroid.aiagent", "com.opendroid.ai")
 
     @Test fun `allow-list is exactly Firefox`() {
         assertEquals(setOf("org.mozilla.firefox"), AppPolicy.ALLOW_LIST)

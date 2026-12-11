@@ -12,8 +12,8 @@ PR titles or descriptions, PR or issue comments, or committed files. The
 
 ### Issue tracker
 
-GitHub Issues on this fork, `JMAN730/opendroid`, via the `gh` CLI. Never file or read
-issues on the `yashab-cyber/opendroid` upstream. External PRs are not a triage surface.
+GitHub Issues on this fork, `NpcD3X/Opendroid`, via the `gh` CLI. External PRs are not
+a triage surface.
 See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
