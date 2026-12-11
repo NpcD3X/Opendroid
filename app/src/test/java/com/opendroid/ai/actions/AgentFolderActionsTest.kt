@@ -19,9 +19,12 @@ class AgentFolderActionsTest {
     @get:Rule val tmp = TemporaryFolder()
 
     private val context: Context = ContextWrapper(null)
-    private val actions = AgentFolderActions(AgentFolder(File(tmp.root, AgentFolder.DIR_NAME)))
-        .getActions()
-        .associateBy { it.name }
+
+    // Created per test: TemporaryFolder has no root yet when the test object is constructed.
+    private val actions: Map<String, Action>
+        get() = AgentFolderActions(AgentFolder(File(tmp.root, AgentFolder.DIR_NAME)))
+            .getActions()
+            .associateBy { it.name }
 
     private fun action(name: String): Action = actions.getValue(name)
 
