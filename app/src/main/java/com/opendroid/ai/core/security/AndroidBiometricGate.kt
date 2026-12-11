@@ -219,7 +219,7 @@ class AndroidBiometricGate @Inject constructor(
     ): Boolean {
         val promptClass = Class.forName(PROMPT_CLASS)
         val prompt = promptClass.getConstructor(
-            android.app.Activity::class.java,
+            Context::class.java,
             java.util.concurrent.Executor::class.java,
             BiometricPrompt.AuthenticationCallback::class.java
         ).newInstance(activity, executor, callback)
