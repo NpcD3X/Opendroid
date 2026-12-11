@@ -2,6 +2,7 @@ package com.opendroid.ai.core.security
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
@@ -182,7 +183,7 @@ class AndroidBiometricGate @Inject constructor(
                             }
                         )
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                        builder.setAllowedAuthenticators(BIOMETRIC_STRONG)
+                        builder.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
                     }
                     val prompt = builder.build()
                     continuation.invokeOnCancellation { cancellation.cancel() }
@@ -296,12 +297,9 @@ class AndroidBiometricGate @Inject constructor(
         private const val KEY_BITS = 256
         private const val TOKEN_BYTES = 32
         private const val PREFERENCES_NAME = "opendroid_biometric_gate"
+        // The only authenticator ever requested is BIOMETRIC_STRONG.
         private const val PREF_IV = "token_iv"
         private const val PREF_TOKEN = "token"
-
-        // Authenticators.BIOMETRIC_STRONG. Numeric because the constant is exposed only
-        // from API 30. No credential authenticator is ever passed.
-        private const val BIOMETRIC_STRONG = 0x000F
     }
 }
 
