@@ -95,6 +95,20 @@ class ActionGuardTest {
         assertTrue(g.run("CLICK_TEXT", emptyMap()) { ActionResult(false, null, "not found") } is ActionResult.Failure)
     }
 
+    @Test fun `page text is never written to the action log`() = runBlocking {
+        val dir = tmp.newFolder()
+        val store = ActionLogStore(dir, System::currentTimeMillis)
+        val g = ActionGuard(store).also { it.gate = { allowed } }
+
+        g.run("GET_SCREEN_TEXT", emptyMap()) {
+            ActionResult.Success(mapOf("message" to "SECRET PAGE TEXT"))
+        }
+
+        val text = dir.listFiles()!!.joinToString { it.readText() }
+        assertTrue(text.contains("GET_SCREEN_TEXT"))
+        assertFalse(text.contains("SECRET PAGE TEXT"))
+    }
+
     @Test fun `agent folder actions log the file and size, never the text`() = runBlocking {
         val dir = tmp.newFolder()
         val store = ActionLogStore(dir, System::currentTimeMillis)
