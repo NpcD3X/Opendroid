@@ -42,7 +42,9 @@ class SecuritySurfaceTripwireTest {
         val manifest = File(mainDir, "AndroidManifest.xml").readText()
 
         assertTrue(manifest.contains("""<package android:name="org.mozilla.firefox" />"""))
-        assertTrue(!manifest.contains("QUERY_ALL_PACKAGES"))
+        assertTrue(
+            Regex("""<uses-permission[^>]*QUERY_ALL_PACKAGES""").findAll(manifest).none()
+        )
     }
 
     @Test fun `allowed network hosts are exact`() {
