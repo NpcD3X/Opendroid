@@ -88,9 +88,11 @@ class AgentFolderActionsTest {
                 context
             )
         )
+        Unit
     }
 
     @Test fun `reading a missing file is Declined`() = runBlocking {
         declined(action("AGENT_FOLDER_READ").execute(mapOf("filename" to "missing.txt"), context))
+        Unit
     }
 }
