@@ -36,7 +36,8 @@ import kotlin.coroutines.coroutineContext
 class SettingsViewModel @Inject constructor(
     val settingsRepository: SettingsRepository,
     private val llmProviderFactory: Lazy<com.opendroid.ai.core.llm.LLMProviderFactory>,
-    private val providerCredentialStore: ProviderCredentialStore
+    private val providerCredentialStore: ProviderCredentialStore,
+    private val biometricGate: com.opendroid.ai.core.security.BiometricGate
 ) : ViewModel() {
 
     private val _llmConfig = MutableStateFlow(LLMConfig())
@@ -63,6 +64,45 @@ class SettingsViewModel @Inject constructor(
 
     val providerCredentialRecoveryState = providerCredentialStore.recoveryState
     val providerCredentialPersistenceState = settingsRepository.providerCredentialPersistenceState
+
+    private val _gateMessage = MutableStateFlow<String?>(null)
+    /** A plain-words refusal from the fingerprint gate, for the screen or a toast. */
+    val gateMessage: StateFlow<String?> = _gateMessage.asStateFlow()
+
+    fun clearGateMessage() {
+        _gateMessage.value = null
+    }
+
+    /** Gates the Settings tab itself, on every entry. */
+    fun authorizeSettingsEntry(onAllowed: () -> Unit, onDenied: (String) -> Unit) {
+        viewModelScope.launch {
+            when (val result = biometricGate.authorize("Open Settings")) {
+                com.opendroid.ai.core.security.GateResult.Allowed ->
+                    withContext(Dispatchers.Main.immediate) { onAllowed() }
+                is com.opendroid.ai.core.security.GateResult.Denied ->
+                    withContext(Dispatchers.Main.immediate) {
+                        _gateMessage.value = result.message
+                        onDenied(result.message)
+                    }
+            }
+        }
+    }
+
+    private suspend fun authorized(reason: String): Boolean =
+        when (val result = biometricGate.authorize(reason)) {
+            com.opendroid.ai.core.security.GateResult.Allowed -> true
+            is com.opendroid.ai.core.security.GateResult.Denied -> {
+                _gateMessage.value = result.message
+                false
+            }
+        }
+
+    private suspend fun revertApiKey(providerName: String) {
+        val stored = settingsRepository.llmConfig.first().apiKeys
+        _llmConfig.value = _llmConfig.value.copy(
+            apiKeys = _llmConfig.value.apiKeys.withEntryFrom(stored, providerName)
+        )
+    }
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
@@ -93,6 +133,7 @@ class SettingsViewModel @Inject constructor(
     /** Removes only unavailable provider credential records so the user can enter new values. */
     fun resetProviderCredentialsForReentry() {
         viewModelScope.launch(Dispatchers.IO) {
+            if (!authorized("Clear the saved provider key")) return@launch
             if (settingsRepository.resetProviderCredentialsForReentry() is CredentialStoreResult.Success) {
                 withContext(Dispatchers.Main.immediate) {
                     _llmConfig.value = _llmConfig.value.copy(apiKeys = emptyMap())
@@ -110,6 +151,10 @@ class SettingsViewModel @Inject constructor(
         apiKeyUpdateJobs[providerName] = viewModelScope.launch {
             try {
                 delay(1000)
+                if (!authorized("Change the saved API key")) {
+                    revertApiKey(providerName)
+                    return@launch
+                }
                 configSaver.save(
                     revert = { stored -> copy(apiKeys = apiKeys.withEntryFrom(stored.apiKeys, providerName)) }
                 ) { current ->
@@ -129,6 +174,7 @@ class SettingsViewModel @Inject constructor(
         connectionTestJob?.cancel()
         clearInFlightConnectionState()
         connectionTestJob = viewModelScope.launch {
+            if (!authorized("Test the connection")) return@launch
             runConnectionTest(providerName, index = 1, total = 1)
         }
     }
@@ -137,6 +183,7 @@ class SettingsViewModel @Inject constructor(
         connectionTestJob?.cancel()
         clearInFlightConnectionState()
         connectionTestJob = viewModelScope.launch {
+            if (!authorized("Test the connection")) return@launch
             val snapshot = _llmConfig.value
             val providers = ConnectionTestPlanner.configuredProviders(snapshot)
             providers.forEachIndexed { index, providerName ->

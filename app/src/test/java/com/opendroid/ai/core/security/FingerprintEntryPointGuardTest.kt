@@ -52,6 +52,23 @@ class FingerprintEntryPointGuardTest {
         assertTrue("gated check ran after confirmation", gatedAt < confirmAt)
     }
 
+    @Test fun `settings, key changes and connection tests call the gate`() {
+        val settings = code(File(ai, "ui/viewmodel/SettingsViewModel.kt"))
+
+        assertTrue(settings.contains("authorizeSettingsEntry("))
+        assertTrue(settings.contains("authorized(\"Change the saved API key\")"))
+        assertTrue(settings.contains("authorized(\"Clear the saved provider key\")"))
+        assertEquals(
+            2,
+            Regex("authorized\\(\"Test the connection\"\\)").findAll(settings).count()
+        )
+        // Both ways into the Settings tab go through the ViewModel gate.
+        assertEquals(
+            2,
+            Regex("authorizeSettingsEntry\\(").findAll(code(File(ai, "ui/Navigation.kt"))).count()
+        )
+    }
+
     @Test fun `the gated set is empty today and holds only core handlers`() {
         val core = code(File(ai, "core/guard/CoreActions.kt"))
         assertTrue(core.contains("val GATED_ACTIONS: Set<String> = emptySet()"))

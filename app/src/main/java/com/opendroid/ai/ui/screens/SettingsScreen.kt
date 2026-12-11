@@ -86,7 +86,15 @@ fun SettingsScreen(
     val config by viewModel.llmConfig.collectAsState()
     val connectionResults by viewModel.connectionResults.collectAsState()
     val credentialRecovery by viewModel.providerCredentialRecoveryState.collectAsState()
+    val gateMessage by viewModel.gateMessage.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
     val provider = ProviderCatalog.OPENROUTER
+
+    androidx.compose.runtime.LaunchedEffect(gateMessage) {
+        val message = gateMessage ?: return@LaunchedEffect
+        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
+        viewModel.clearGateMessage()
+    }
 
     Scaffold(
         topBar = {
