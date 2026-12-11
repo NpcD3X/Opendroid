@@ -17,10 +17,17 @@ damage. No PIN, pattern or password fallback.
   - The gate decrypts a random 32-byte token with a cipher that is passed to `BiometricPrompt`
     as a `CryptoObject`. `Allowed` only after that decryption succeeds. Device credential is
     never offered.
-  - Platform `BiometricPrompt` only. API 26–27 are **denied** with a plain message (Option C).
-  - API 36 replaced `BiometricPrompt.PromptInfo` with `BiometricPrompt.Builder` and a different
-    `authenticate()` signature; the gate selects the shape the running release has (reflection,
-    inside the version check).
+  - Platform `BiometricPrompt` only, through its public `Builder(activity)` path on every API:
+    `setTitle`, `setSubtitle`, `setNegativeButton(CharSequence, Executor, OnClickListener)`,
+    `build()`, then `authenticate(CryptoObject, CancellationSignal, Executor, Callback)`.
+    `setAllowedAuthenticators(BIOMETRIC_STRONG)` is called only on API 30+.
+  - Diagnostics before prompting: API 30+ calls `BiometricManager.canAuthenticate(BIOMETRIC_STRONG)`
+    and refuses specifically for no hardware, no enrollment, only weak biometrics, unavailable
+    or a security update that leaves only weak. API 28–29 are **denied** because the platform
+    cannot check strength; API 26–27 are denied as unsupported.
+  - Both encrypt and decrypt ciphers are built by one helper (`GateCipher`) that applies the
+    same AAD. If Keystore refuses `updateAAD` before authentication, the AAD is applied to the
+    authenticated cipher returned in `AuthenticationResult.cryptoObject` before `doFinal`.
   - Cancel, failure, lockout, no enrollment, no foreground activity and any exception are
     `Denied`; nothing falls back.
   - **Changed fingerprints:** the key is invalidated. Gated actions stay denied with:
@@ -66,38 +73,51 @@ be added there and is refused without the gate.
 ## Verified
 
 - CI: unit tests, Lint, instrumented tests on API 26 and 36, R8 release.
+- The direct `BiometricPrompt.Builder` path was verified by compiling `AndroidBiometricGate`
+  against the project's `compileSdk 36` SDK stubs in CI (`compileDebugKotlin`, Lint and R8);
+  the API references used are the platform ones, not androidx.
+- A JVM `GateCipherTest` runs the same cipher helper with a plain software AES-GCM key:
+  round trip, changed AAD fails, changed token fails, and a cipher that skipped the helper AAD
+  cannot be read back.
+- `GateAvailabilityTest` covers the result-code-to-message mapping; `GateSetupPolicyTest`
+  covers create-then-decrypt and “never recreate”.
 - Logic paths above are unit-tested with the fake; the gate's refusal semantics and the
   invalidation policy are covered on the JVM.
 
 ## NOT verified
 
 - **No real fingerprint hardware and no phone run.** The actual prompt, successful
-  authentication, Keystore binding and lockout behaviour cannot be tested on CI.
+  authentication, Keystore binding, lockout and enrollment-change behaviour cannot be tested
+  on CI.
 - A successful gate path is not instrumented; runners have no enrolled biometric.
-- API 28–29 cannot select “strong only” at the platform prompt (the selector exists from API 30);
-  the key still needs per-use biometric auth and no device credential is offered, but the
-  weak-vs-strong distinction is enforced only by the platform there.
-- The API 36 prompt shape and the API 28–35 shape were chosen from the SDK/API reference, not
-  run on either release.
+- API 28–29 are denied, so the Builder path is only exercised on API 30+ at runtime; it is
+  compiled for all API levels but not run on Android 9.
+- The availability diagnostics come from `canAuthenticate`; a real “weak only” sensor and the
+  security-update case are not available on CI.
+- The `updateAAD`-after-authentication branch is tested with software ciphers, not with the
+  Keystore’s refusal (which needs a real device).
 - Type, model and provider behaviour are unchanged. The connection test still spends one
   request after the gate allows it.
 
 ## Phone test list
 
-1. Fresh install, first task: a fingerprint prompt appears; approving starts the task. Refuse
-   the next prompt: nothing runs and a plain message appears.
-2. Complete a task plan: approve the plan with a fingerprint. Refuse: the plan stays proposed
-   and is not consumed.
-3. Open Settings: prompt every time. Refuse: the tab does not open.
-4. Change the API key: the prompt appears after typing pauses. Refuse: the old key stays and
-   the field returns to it.
-5. Clear the unavailable key and run a connection test, each with and without a fingerprint.
-6. Lock the phone, then unlock with a PIN/pattern only (no biometric): every gated action must
-   be denied; the app must never offer the PIN as a fallback.
-7. Add a new fingerprint in system settings, then try a gated action: it must be denied with the
-   locked message, and nothing may be recreated. Clear the app's data to set it up again.
-8. No fingerprint enrolled on the phone: every gated action is denied with the plain message.
-9. Android 8.x (API 26/27): every gated action is denied with the version message.
+1. Fresh install, open Settings for the first time: the prompt appears, the key is created and
+   the token is stored; the tab opens. Open Settings again: it prompts again (no cached
+   approval), and refusing keeps the tab closed.
+2. Add a fingerprint in system settings after the key exists, then try a gated action: it must
+   be denied with “Your fingerprints changed…” and nothing may be recreated. Clearing the app's
+   data sets it up again.
+3. Cancel a prompt, then let it fail/lock out (five bad attempts): every case must deny, the
+   plan must not run, and the app must never offer a PIN/pattern/password fallback.
+4. No fingerprint enrolled: every gated action is denied with the no-fingerprint message.
+5. Only a weak biometric enrolled (if the phone has one): denied with the weak-only message.
+6. Complete a task plan: approve with a fingerprint; refusing leaves the plan proposed and not
+   consumed.
+7. Change the API key and run a connection test: prompt each time; refusing leaves the previous
+   key and runs no request.
+8. Android 9 (API 28/29): denied with “This Android version can't check that your fingerprint
+   is strong…”. Android 8.x (API 26/27): denied as unsupported.
+9. Lock the phone and unlock with a PIN/pattern only: gated actions must still deny.
 
 ## Existing gaps noticed (not fixed here)
 

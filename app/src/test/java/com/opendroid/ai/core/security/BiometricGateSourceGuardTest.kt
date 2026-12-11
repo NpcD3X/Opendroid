@@ -23,6 +23,8 @@ class BiometricGateSourceGuardTest {
         File(ai, "core/security/BiometricGate.kt"),
         File(ai, "core/security/AndroidBiometricGate.kt"),
         File(ai, "core/security/GateSetupPolicy.kt"),
+        File(ai, "core/security/GateCipher.kt"),
+        File(ai, "core/security/BiometricAvailability.kt"),
         File(ai, "core/security/GateActivityProvider.kt"),
         File(ai, "core/security/BiometricGateModule.kt")
     ).also { files -> files.forEach { assertTrue("missing ${it.path}", it.isFile) } }
@@ -60,6 +62,23 @@ class BiometricGateSourceGuardTest {
         assertTrue(gate.contains("Mutex"))
         // No approval cache of any kind.
         assertTrue(!Regex("cachedApproval|lastAuth|approvedOnce|grantedOnce").containsMatchIn(gate))
+    }
+
+    @Test fun `the platform Builder is used directly, with no reflection`() {
+        val gate = File(ai, "core/security/AndroidBiometricGate.kt").readText()
+
+        assertTrue(gate.contains("BiometricPrompt.Builder(activity)"))
+        assertTrue(gate.contains("prompt.authenticate("))
+        assertTrue(!gate.contains("Class.forName"))
+        assertTrue(!gate.contains("java.lang.reflect"))
+    }
+
+    @Test fun `both cipher directions go through the one AAD helper`() {
+        val gate = File(ai, "core/security/AndroidBiometricGate.kt").readText()
+
+        assertTrue(gate.contains("GateCipher.create(Cipher.ENCRYPT_MODE"))
+        assertTrue(gate.contains("GateCipher.create(Cipher.DECRYPT_MODE"))
+        assertTrue(gate.contains("applyAadAfterAuthentication"))
     }
 
     @Test fun `API 26 and 27 are denied and the key needs per-use authentication`() {
