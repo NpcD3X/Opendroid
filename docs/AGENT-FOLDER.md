@@ -84,8 +84,8 @@ no permission, no ContentResolver, MediaStore or external-storage API.
 ## Phone test steps
 
 1. Ask the agent to "save a note called notes.txt with the text: hello world". The
-   confirmation card must name `notes.txt` and show the content you are about to
-   save. Approve.
+   confirmation card must name `notes.txt` only and must not show the text to be
+   saved. Approve.
 2. Ask it to "list the files in your agent folder": it should show `notes.txt` with a
    size, and ask before the step.
 3. Ask it to "read notes.txt". The reply should carry the `File text` badge and the
