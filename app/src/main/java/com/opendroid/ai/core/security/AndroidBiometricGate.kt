@@ -1,7 +1,6 @@
 package com.opendroid.ai.core.security
 
 import android.content.Context
-import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
@@ -107,7 +106,7 @@ class AndroidBiometricGate @Inject constructor(
         val cipher = try {
             Cipher.getInstance(TRANSFORMATION).apply {
                 init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
-                updateAAD(AAD)
+                updateAAD(AAD.toByteArray(Charsets.UTF_8))
             }
         } catch (e: KeyPermanentlyInvalidatedException) {
             return GateResult.Denied(LOCKED_MESSAGE)
@@ -135,20 +134,10 @@ class AndroidBiometricGate @Inject constructor(
         val activity = activityProvider.current ?: return PromptOutcome.Denied(NO_SCREEN_MESSAGE)
         if (Build.VERSION.SDK_INT < MIN_API) return PromptOutcome.Denied(UNSUPPORTED_MESSAGE)
 
-        val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Confirm with your fingerprint")
-            .setSubtitle(reason.take(80))
-            .setNegativeButtonText("Cancel")
-            .apply {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    // Strong biometrics only. Device credential is never an option here.
-                    setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
-                }
-            }
-            .build()
-
         return withContext(Dispatchers.Main.immediate) {
             suspendCancellableCoroutine { continuation ->
+                val executor = ContextCompat.getMainExecutor(activity)
+                val cancellation = android.os.CancellationSignal()
                 val callback = object : BiometricPrompt.AuthenticationCallback() {
                     override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                         if (continuation.isActive) continuation.resume(PromptOutcome.Success)
@@ -160,22 +149,109 @@ class AndroidBiometricGate @Inject constructor(
                         }
                     }
                 }
-                val prompt = BiometricPrompt(activity, ContextCompat.getMainExecutor(activity), callback)
-                continuation.invokeOnCancellation { prompt.cancelAuthentication() }
-                prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
+
+                // API 36 replaced PromptInfo with BiometricPrompt.Builder and a different
+                // authenticate() signature; older releases still have PromptInfo. Reflection
+                // keeps one class valid on every release from 28 up.
+                val started = try {
+                    if (Build.VERSION.SDK_INT >= API_WITH_PROMPT_BUILDER) {
+                        startPromptBuilder(activity, executor, cipher, reason, cancellation, callback, continuation)
+                    } else {
+                        startPromptInfo(activity, executor, cipher, reason, cancellation, callback)
+                    }
+                } catch (e: Throwable) {
+                    false
+                }
+                if (!started) {
+                    if (continuation.isActive) continuation.resume(PromptOutcome.Denied(FAILED_MESSAGE))
+                    return@suspendCancellableCoroutine
+                }
+                continuation.invokeOnCancellation { cancellation.cancel() }
             }
         }
     }
 
+    /** Android 16 (API 36) shape. */
+    private fun startPromptBuilder(
+        activity: android.app.Activity,
+        executor: java.util.concurrent.Executor,
+        cipher: Cipher,
+        reason: String,
+        cancellation: android.os.CancellationSignal,
+        callback: BiometricPrompt.AuthenticationCallback,
+        continuation: kotlinx.coroutines.CancellableContinuation<PromptOutcome>
+    ): Boolean {
+        val promptClass = Class.forName(PROMPT_CLASS)
+        val builderClass = Class.forName("$PROMPT_CLASS\$Builder")
+        val builder = builderClass.getConstructor(Context::class.java).newInstance(activity)
+        builderClass.getMethod("setTitle", CharSequence::class.java).invoke(builder, "Confirm with your fingerprint")
+        builderClass.getMethod("setSubtitle", CharSequence::class.java).invoke(builder, reason.take(80))
+        builderClass.getMethod(
+            "setNegativeButton",
+            CharSequence::class.java,
+            java.util.concurrent.Executor::class.java,
+            android.content.DialogInterface.OnClickListener::class.java
+        ).invoke(builder, "Cancel", executor, android.content.DialogInterface.OnClickListener { _, _ ->
+            cancellation.cancel()
+            if (continuation.isActive) continuation.resume(PromptOutcome.Denied(CANCELLED_MESSAGE))
+        })
+        builderClass.getMethod("setAllowedAuthenticators", Int::class.javaPrimitiveType)
+            .invoke(builder, BIOMETRIC_STRONG)
+        val prompt = builderClass.getMethod("build").invoke(builder)
+        promptClass.getMethod(
+            "authenticate",
+            BiometricPrompt.CryptoObject::class.java,
+            android.os.CancellationSignal::class.java,
+            java.util.concurrent.Executor::class.java,
+            BiometricPrompt.AuthenticationCallback::class.java
+        ).invoke(prompt, BiometricPrompt.CryptoObject(cipher), cancellation, executor, callback)
+        return true
+    }
+
+    /** Android 9 to 15 (API 28-35) shape. */
+    private fun startPromptInfo(
+        activity: android.app.Activity,
+        executor: java.util.concurrent.Executor,
+        cipher: Cipher,
+        reason: String,
+        cancellation: android.os.CancellationSignal,
+        callback: BiometricPrompt.AuthenticationCallback
+    ): Boolean {
+        val promptClass = Class.forName(PROMPT_CLASS)
+        val prompt = promptClass.getConstructor(
+            android.app.Activity::class.java,
+            java.util.concurrent.Executor::class.java,
+            BiometricPrompt.AuthenticationCallback::class.java
+        ).newInstance(activity, executor, callback)
+
+        val infoClass = Class.forName("$PROMPT_CLASS\$PromptInfo")
+        val infoBuilderClass = Class.forName("$PROMPT_CLASS\$PromptInfo\$Builder")
+        val infoBuilder = infoBuilderClass.getConstructor().newInstance()
+        infoBuilderClass.getMethod("setTitle", CharSequence::class.java).invoke(infoBuilder, "Confirm with your fingerprint")
+        infoBuilderClass.getMethod("setSubtitle", CharSequence::class.java).invoke(infoBuilder, reason.take(80))
+        infoBuilderClass.getMethod("setNegativeButtonText", CharSequence::class.java).invoke(infoBuilder, "Cancel")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            infoBuilderClass.getMethod("setAllowedAuthenticators", Int::class.javaPrimitiveType)
+                .invoke(infoBuilder, BIOMETRIC_STRONG)
+        }
+        val info = infoBuilderClass.getMethod("build").invoke(infoBuilder)
+
+        promptClass.getMethod(
+            "authenticate",
+            infoClass,
+            BiometricPrompt.CryptoObject::class.java,
+            android.os.CancellationSignal::class.java,
+            java.util.concurrent.Executor::class.java,
+            BiometricPrompt.AuthenticationCallback::class.java
+        ).invoke(prompt, info, BiometricPrompt.CryptoObject(cipher), cancellation, executor, callback)
+        return true
+    }
+
+    // Platform error codes are stable across releases; API 36 renamed the constants.
     private fun messageForError(errorCode: Int): String = when (errorCode) {
-        BiometricPrompt.ERROR_NEGATIVE_BUTTON,
-        BiometricPrompt.ERROR_CANCELED,
-        BiometricPrompt.ERROR_USER_CANCELED -> CANCELLED_MESSAGE
-        BiometricPrompt.ERROR_LOCKOUT,
-        BiometricPrompt.ERROR_LOCKOUT_PERMANENT -> LOCKED_OUT_MESSAGE
-        BiometricPrompt.ERROR_NO_BIOMETRICS,
-        BiometricPrompt.ERROR_HW_NOT_PRESENT,
-        BiometricPrompt.ERROR_HW_UNAVAILABLE -> NO_BIOMETRICS_MESSAGE
+        13, 5, 10 -> CANCELLED_MESSAGE // negative button, canceled, user canceled
+        7, 9 -> LOCKED_OUT_MESSAGE // lockout, permanent lockout
+        11, 12, 1 -> NO_BIOMETRICS_MESSAGE // no biometrics, no hardware, unavailable
         else -> FAILED_MESSAGE
     }
 
@@ -246,6 +322,11 @@ class AndroidBiometricGate @Inject constructor(
         const val FAILED_MESSAGE = "The fingerprint check failed, so I won't do this."
 
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
+        private const val PROMPT_CLASS = "android.hardware.biometrics.BiometricPrompt"
+        private const val API_WITH_PROMPT_BUILDER = 36
+        // Authenticators.BIOMETRIC_STRONG; kept as a number because API 30-35 and 36
+        // expose it from different classes. No credential authenticator is ever passed.
+        private const val BIOMETRIC_STRONG = 0x000F
         private const val KEY_ALIAS = "opendroid.biometric_gate.aes_gcm.v1"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val TAG_BITS = 128
