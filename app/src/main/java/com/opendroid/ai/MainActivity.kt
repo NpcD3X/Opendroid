@@ -24,10 +24,12 @@ import javax.inject.Inject
 class MainActivity : ComponentActivity() {
 
     @Inject lateinit var settingsRepository: SettingsRepository
+    @Inject lateinit var gateActivityProvider: com.opendroid.ai.core.security.GateActivityProvider
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableOpenDroidEdgeToEdge(isDarkTheme = true)
         super.onCreate(savedInstanceState)
+        gateActivityProvider.current = this
 
         // Start foreground assistant service only if RECORD_AUDIO permission is granted
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
@@ -51,6 +53,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        gateActivityProvider.current = null
         super.onDestroy()
         // We want the foreground service to continue running even if UI is destroyed
         // to maintain wake word tracking, but we can stop it if the user wants full quit.
