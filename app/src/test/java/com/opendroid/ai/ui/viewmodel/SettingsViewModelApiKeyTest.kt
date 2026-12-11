@@ -4,7 +4,10 @@ import android.content.Context
 import android.os.Looper
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.core.app.ApplicationProvider
+import com.opendroid.ai.core.security.BiometricGate
 import com.opendroid.ai.core.security.CredentialStoreResult
+import com.opendroid.ai.core.security.FakeBiometricGate
+import com.opendroid.ai.core.security.GateResult
 import com.opendroid.ai.core.security.ProviderCredentialId
 import com.opendroid.ai.core.security.ProviderCredentialRecoveryState
 import com.opendroid.ai.core.security.ProviderCredentialStore
@@ -70,6 +73,65 @@ class SettingsViewModelApiKeyTest {
     }
 
     @Test
+    fun `a denied fingerprint does not save the key`() {
+        val gate = FakeBiometricGate(GateResult.Denied("No fingerprint, so I won't do this."))
+        val viewModel = viewModel(gate)
+
+        viewModel.updateApiKey("OpenRouter", "sk-refused")
+        pumpUntil("denial reported") { viewModel.gateMessage.value != null }
+        pumpUntil("key reverted") { viewModel.llmConfig.value.apiKeys["OpenRouter"].isNullOrEmpty() }
+        Thread.sleep(100)
+
+        assertFalse(store.writtenValues().contains("sk-refused"))
+        assertEquals(1, gate.calls)
+        assertEquals("No fingerprint, so I won't do this.", viewModel.gateMessage.value)
+        assertTrue(viewModel.llmConfig.value.apiKeys["OpenRouter"].isNullOrEmpty())
+    }
+
+    @Test
+    fun `a denied fingerprint does not clear the key`() {
+        val gate = FakeBiometricGate(GateResult.Denied("No fingerprint, so I won't do this."))
+        val viewModel = viewModel(gate)
+
+        viewModel.resetProviderCredentialsForReentry()
+        pumpUntil("denial reported") { viewModel.gateMessage.value != null }
+        Thread.sleep(50)
+
+        assertEquals(0, store.resetCalls)
+        assertEquals(1, gate.calls)
+        assertEquals("No fingerprint, so I won't do this.", viewModel.gateMessage.value)
+    }
+
+    @Test
+    fun `a denied fingerprint does not open the settings tab`() {
+        val gate = FakeBiometricGate(GateResult.Denied("No fingerprint, so I won't do this."))
+        val viewModel = viewModel(gate)
+        var opened = false
+        var denied: String? = null
+
+        viewModel.authorizeSettingsEntry(onAllowed = { opened = true }, onDenied = { denied = it })
+        pumpUntil("denial reported") { denied != null }
+        Thread.sleep(50)
+
+        assertFalse(opened)
+        assertEquals("No fingerprint, so I won't do this.", denied)
+        assertEquals(1, gate.calls)
+    }
+
+    @Test
+    fun `a denied fingerprint does not run a connection test`() {
+        val gate = FakeBiometricGate(GateResult.Denied("No fingerprint, so I won't do this."))
+        val viewModel = viewModel(gate)
+
+        viewModel.testConnection("OpenRouter")
+        pumpUntil("denial reported") { viewModel.gateMessage.value != null }
+        Thread.sleep(50)
+
+        assertEquals(1, gate.calls)
+        assertEquals("No fingerprint, so I won't do this.", viewModel.gateMessage.value)
+    }
+
+    @Test
     fun `typing quickly saves only the last value`() {
         val viewModel = viewModel()
 
@@ -86,10 +148,11 @@ class SettingsViewModelApiKeyTest {
         assertTrue(store.writtenValues().none { it == "sk-a" || it == "sk-ab" })
     }
 
-    private fun viewModel() = SettingsViewModel(
+    private fun viewModel(gate: BiometricGate = FakeBiometricGate()) = SettingsViewModel(
         settingsRepository = settings,
         llmProviderFactory = dagger.Lazy { error("no provider calls in this test") },
-        providerCredentialStore = store
+        providerCredentialStore = store,
+        biometricGate = gate
     )
 
     private fun pump(duration: Duration) {
@@ -130,7 +193,11 @@ class SettingsViewModelApiKeyTest {
         override fun migrateLegacyCredentials(): CredentialStoreResult<Unit> =
             CredentialStoreResult.Success(Unit)
 
-        override fun resetForReentry(): CredentialStoreResult<Unit> =
-            CredentialStoreResult.Success(Unit)
+        var resetCalls: Int = 0
+
+        override fun resetForReentry(): CredentialStoreResult<Unit> {
+            resetCalls++
+            return CredentialStoreResult.Success(Unit)
+        }
     }
 }

@@ -311,7 +311,18 @@ fun MainDashboard(
                     )
                     NavigationBarItem(
                         selected = isSelected,
-                        onClick = { currentTab = tab },
+                        onClick = {
+                            if (tab == Screen.Settings) {
+                                settingsViewModel.authorizeSettingsEntry(
+                                    onAllowed = { currentTab = tab },
+                                    onDenied = { message ->
+                                        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
+                                    }
+                                )
+                            } else {
+                                currentTab = tab
+                            }
+                        },
                         icon = {
                             Icon(
                                 imageVector = tab.icon,
@@ -358,7 +369,14 @@ fun MainDashboard(
                 when (tab) {
                     Screen.Chat -> ChatScreen(
                         viewModel = chatViewModel,
-                        onOpenSettings = { currentTab = Screen.Settings }
+                        onOpenSettings = {
+                            settingsViewModel.authorizeSettingsEntry(
+                                onAllowed = { currentTab = Screen.Settings },
+                                onDenied = { message ->
+                                    android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
+                                }
+                            )
+                        }
                     )
                     Screen.Plan -> PlanScreen(viewModel = planViewModel)
                     Screen.Memory -> MemoryScreen(viewModel = memoryViewModel)
