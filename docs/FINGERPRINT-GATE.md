@@ -11,28 +11,41 @@ damage. No PIN, pattern or password fallback.
   tests use `FakeBiometricGate`.
 - **Production gate.** `AndroidBiometricGate`:
   - Android Keystore AES-256-GCM key: `setUserAuthenticationRequired(true)`, per-use
-    authentication (`setUserAuthenticationParameters(0, AUTH_BIOMETRIC_STRONG)` on API 30+;
-    `setUserAuthenticationValidityDurationSeconds(-1)` below 30), invalidated by biometric
-    enrollment changes (`setInvalidatedByBiometricEnrollment(true)`).
+    authentication (`setUserAuthenticationParameters(0, AUTH_BIOMETRIC_STRONG)`), invalidated by
+    biometric enrollment changes (`setInvalidatedByBiometricEnrollment(true)`).
   - The gate decrypts a random 32-byte token with a cipher that is passed to `BiometricPrompt`
     as a `CryptoObject`. `Allowed` only after that decryption succeeds. Device credential is
     never offered.
   - Platform `BiometricPrompt` only, through its public `Builder(activity)` path on every API:
     `setTitle`, `setSubtitle`, `setNegativeButton(CharSequence, Executor, OnClickListener)`,
-    `build()`, then `authenticate(CryptoObject, CancellationSignal, Executor, Callback)`.
-    `setAllowedAuthenticators(BIOMETRIC_STRONG)` is called only on API 30+.
-  - Diagnostics before prompting: API 30+ calls `BiometricManager.canAuthenticate(BIOMETRIC_STRONG)`
-    and refuses specifically for no hardware, no enrollment, only weak biometrics, unavailable
-    or a security update that leaves only weak. API 28–29 are **denied** because the platform
-    cannot check strength; API 26–27 are denied as unsupported.
+    `setAllowedAuthenticators(BIOMETRIC_STRONG)`, `build()`, then
+    `authenticate(CryptoObject, CancellationSignal, Executor, Callback)`.
+  - **Minimum Android version: 11 (API 30)** (`AndroidBiometricGate.MIN_API = 30`). Only from API 30
+    can the strength of the fingerprint be checked and required. Android 10 and older are denied
+    with a plain message, so on those phones every gated action (new task, Settings, key changes)
+    is refused.
+  - Diagnostics before prompting: `BiometricManager.canAuthenticate(BIOMETRIC_STRONG)` refuses
+    specifically for no hardware, no enrollment, only weak biometrics, unavailable or a security
+    update that leaves only weak.
   - Both encrypt and decrypt ciphers are built by one helper (`GateCipher`) with no AAD.
     The protection is the key's per-use fingerprint requirement and enrollment invalidation;
     AAD is not used.
-  - Cancel, failure, lockout, no enrollment, no foreground activity and any exception are
-    `Denied`; nothing falls back.
+  - Cancel, failure, lockout, no enrollment, no foreground activity, a timeout and any exception
+    are `Denied`; nothing falls back.
   - **Changed fingerprints:** the key is invalidated. Gated actions stay denied with:
     "Your fingerprints changed, so I locked this for safety. To set it up again, clear this
     app's data." The gate never deletes or recreates the key, and there is no re-confirm flow.
+  - **Only two things lock the gate:** `KeyPermanentlyInvalidatedException` and
+    `UnrecoverableKeyException` (also as a wrapped cause), plus the policy case of a stored token
+    without its key. Any other Keystore failure is a temporary denial: "The phone's secure storage
+    had a temporary problem. Please try again in a moment." That message never tells the user to
+    clear data (`GateSupport.kt`).
+  - **Timeout:** calls run one at a time (`TimedGate`). A call that has not finished after 60
+    seconds is cancelled (which closes its prompt) and denied, so a hung prompt cannot block
+    later gated actions.
+  - **Which activity:** `GateActivityProvider` is attached in `MainActivity.onResume` and detached
+    in `onPause`/`onDestroy`, and only if it is still the current one. A gated action while the app
+    is in the background is denied with "Open the app and try again".
 
 ## What is gated
 
@@ -50,6 +63,12 @@ damage. No PIN, pattern or password fallback.
 A plan task therefore asks twice: once to start the task, once to approve the plan. That is
 accepted for now.
 
+**Order around the gate (`AgentLoop`):** the gate runs first and only an `Allowed` result
+cancels the task being replaced (new task, retry, resume) or claims the proposal (approve). A
+denied or cancelled prompt changes nothing: the running task keeps running and the proposal stays
+proposed. The typed message of a new task is saved to the chat before the gate, so a denial does
+not lose the text. A second tap on Approve while its prompt is open does nothing.
+
 **Not gated by fingerprint:** answers to an ASK_USER prompt (the task is already running),
 per-step confirmation (still every step), and `AGENT_FOLDER_CREATE` (normal confirmation only).
 `CoreActions.GATED_ACTIONS` exists and is enforced in `AgentLoop` before dispatch; it is empty
@@ -58,14 +77,22 @@ be added there and is refused without the gate.
 
 ## Tests
 
-- `BiometricGateTest`: allowed runs; cancel, failure, lockout, enrollment change and API < 28
-  do not run; a second use asks again and a denial there still blocks.
+- `BiometricGateTest`: allowed runs; cancel, failure, lockout, enrollment change and an
+  unsupported API do not run; a second use asks again and a denial there still blocks.
 - `GateSetupPolicyTest`: invalidated key is locked in every combination and is never recreated;
   a token without a key is locked.
 - `GatedActionEnforcementTest`: empty `GATED_ACTIONS` asks nothing; a gated action refused is a
   `Declined` hard stop; an action outside the set never calls the gate.
 - `SettingsViewModelApiKeyTest`: denied gate does not save/clear the key, does not open the
   Settings tab and does not run a connection test.
+- `GateSupportTest`: only the two lock exceptions lock (also wrapped); everything else is "try
+  again" and never mentions clearing data; a hung call is denied after the timeout, is cancelled
+  and does not block the next call; calls never overlap.
+- `GateActivityProviderTest`: attach/detach, and an old instance never clears a newer one.
+- `GateFlowTest`: single-flight (second start does nothing, stale release is harmless); the gate
+  runs before the old task is cancelled.
+- `GateOrderGuardTest`: source order in `AgentLoop` (gate before cancel, message saved before the
+  gate, approve takes the slot first and claims before cancelling).
 - Source tripwires: every entry point calls the gate; approval gates before claim;
   `GATED_ACTIONS` is enforced; no `DEVICE_CREDENTIAL` or credential fallback; no boolean or
   saved approval; no key deletion/recreation; `CryptoObject` is used.
@@ -89,8 +116,13 @@ be added there and is refused without the gate.
   authentication, Keystore binding, lockout and enrollment-change behaviour cannot be tested
   on CI.
 - A successful gate path is not instrumented; runners have no enrolled biometric.
-- API 28–29 are denied, so the Builder path is only exercised on API 30+ at runtime; it is
-  compiled for all API levels but not run on Android 9.
+- Android 10 and older are denied (minimum API 30); nothing was run on them.
+- **No `AgentLoop` run.** The order around the gate (gate before cancel, saved message, single
+  Approve prompt) is pinned by source tripwires and by tests of the pieces it uses, not by running
+  `AgentLoop` itself.
+- The 60 second timeout and the onResume/onPause attachment are tested on the JVM only in their
+  helpers; whether the system prompt stays attached while the activity is resumed was not seen
+  on a device.
 - The availability diagnostics come from `canAuthenticate`; a real “weak only” sensor and the
   security-update case are not available on CI.
 - The cipher helper is tested with software AES-GCM, not with the Keystore-bound cipher on a
@@ -114,14 +146,21 @@ be added there and is refused without the gate.
    consumed.
 7. Change the API key and run a connection test: prompt each time; refusing leaves the previous
    key and runs no request.
-8. Android 9 (API 28/29): denied with “This Android version can't check that your fingerprint
-   is strong…”. Android 8.x (API 26/27): denied as unsupported.
+8. Android 10 or older (API 29 and below): denied with “This phone's Android version can't confirm
+   with a fingerprint…”.
 9. Lock the phone and unlock with a PIN/pattern only: gated actions must still deny.
+10. Start a task and press Home while the prompt is up, then open the app again: the action is
+    denied and the next one prompts normally. Leave a prompt untouched for a minute: it closes and
+    the next gated action prompts normally.
+11. While a task is running, start another and cancel its prompt: the first task keeps running.
+    Tap Approve twice quickly on a proposed plan: only one prompt appears.
+12. Type a task and cancel the prompt: your text stays in the chat.
 
 ## Existing gaps noticed (not fixed here)
 
 - The Settings key field auto-saves 1 second after typing pauses; the prompt therefore appears
-  after the pause, not on the first keystroke. Cancel returns the field to the stored key.
+  after the pause, not on the first keystroke. Cancel returns the field to the stored key. (Audit
+  item 7, left open.)
 - Per-step confirmation is unchanged; fingerprint is for the whole task/approval and the
   specific entry points above.
 - The gate needs a foreground activity; a task started while the app is not visible fails

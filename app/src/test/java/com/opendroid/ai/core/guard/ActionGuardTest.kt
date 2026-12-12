@@ -150,4 +150,19 @@ class ActionGuardTest {
         assertTrue(text.contains("chars=18"))
         assertFalse(text.contains("secret"))
     }
+
+    @Test fun `the action log never holds a model-supplied file name that is not a valid name`() = runBlocking {
+        val dir = tmp.newFolder()
+        val g = ActionGuard(ActionLogStore(dir, System::currentTimeMillis)).also { it.gate = { allowed } }
+        val hostile = "x".repeat(5_000) + "\nINJECTED\tFIELD"
+
+        g.run("AGENT_FOLDER_READ", mapOf("filename" to hostile)) { ActionResult(false, null, "refused") }
+        g.run("AGENT_FOLDER_READ", mapOf("filename" to "notes.txt")) { ok() }
+
+        val log = dir.walkTopDown().filter { it.isFile }.joinToString("\n") { it.readText() }
+        assertFalse(log.contains("INJECTED"))
+        assertFalse(log.contains("x".repeat(100)))
+        assertTrue(log.contains("file=(invalid name, ${hostile.length} characters)"))
+        assertTrue(log.contains("file=notes.txt"))
+    }
 }

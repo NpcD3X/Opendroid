@@ -19,6 +19,11 @@ class TargetAppGuardTest {
     }
 
     @Test
+    fun `OpenDroid's own new app id in front is not the target either`() {
+        assertFalse(isTargetAppInFront("com.npcd3x.opendroid", "com.google.android.apps.messaging"))
+    }
+
+    @Test
     fun `no active window or no known target is a refusal`() {
         assertFalse(isTargetAppInFront(null, "com.google.android.apps.messaging"))
         assertFalse(isTargetAppInFront("com.google.android.apps.messaging", null))

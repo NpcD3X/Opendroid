@@ -401,6 +401,14 @@ class AgentLoop @Inject constructor(
     // awaitUserResponse() prompt - that reply belongs to the job already running.
     @Volatile private var currentJob: Job? = null
 
+    // The job that is waiting at the fingerprint prompt, if any. It has done nothing yet, so a
+    // newer request can cancel it at once; a RUNNING task is only cancelled after the new
+    // request has passed its own gate.
+    @Volatile private var gatePendingJob: Job? = null
+
+    // At most one Approve fingerprint prompt at a time: a second tap does nothing.
+    private val approveFlight = SingleFlight()
+
     // The session id pinned for whichever task currentJob is currently running end-to-end.
     // Resolved ONCE, right when a genuinely new task starts (processQuery for a fresh query,
     // or approveProposedPlan), then threaded as a plain parameter through that task's whole
@@ -545,16 +553,13 @@ class AgentLoop @Inject constructor(
         val isAnsweringPendingQuestion = waitingSession != null &&
                 (explicitSessionId == null || explicitSessionId == waitingSession)
 
-        if (waitingSession != null && !isAnsweringPendingQuestion) {
-            // A brand-new message arrived in a different session while another task is
-            // still parked on a prompt in `waitingSession`. Nobody there is ever going to
-            // answer that prompt now - kill it and leave a short, honest message in ITS OWN
-            // session saying it stopped waiting, rather than either routing this message
-            // into the wrong chat or leaving that chat hanging silently forever.
-            abandonWaitingTask(waitingSession)
-        } else if (!isAnsweringPendingQuestion) {
-            currentJob?.cancel()
-        }
+        // The task this new message will replace. It is NOT touched here: it is cancelled
+        // (or, for a prompt parked in another session, abandoned with a short honest message
+        // in ITS OWN session) only after this request has passed the fingerprint gate, so a
+        // denied or cancelled prompt leaves the running task alone.
+        val replacedWaitingSession = if (!isAnsweringPendingQuestion) waitingSession else null
+        val replacedJob = if (!isAnsweringPendingQuestion && waitingSession == null) currentJob else null
+        if (!isAnsweringPendingQuestion) gatePendingJob?.cancel()
 
         // A caller that knows the session pins it before returning, so the chat that just
         // sent this message is already the one the shared agent state is attributed to.
@@ -578,27 +583,36 @@ class AgentLoop @Inject constructor(
                         .also { _activeTaskSessionId.value = it }
                 }
 
-                if (!isAnsweringPendingQuestion) {
-                    // A new task gets more power, so it needs a fresh fingerprint. A reply
-                    // to an ASK_USER prompt does not: the task is already running.
-                    if (!requireGate("Start a new task", sessionId)) return@launch
-
-                    // This is a genuinely new task. If some OTHER session still has an
-                    // unresolved plan proposal sitting in agentState/planManager, resolve
-                    // it explicitly right now, before anything below can silently
-                    // overwrite it out from under that chat - see resolveStaleProposedPlan.
-                    resolveStaleProposedPlan(sessionId)
-                }
-
-                // Save user message
                 val userMsg = ChatMessage(
                     id = UUID.randomUUID().toString(),
                     text = query,
                     sender = ChatMessage.Sender.USER,
                     modelBadge = null
                 )
-                memoryManager.storeMessage(userMsg, sessionId)
-                conversationRepository.insertMessage(sessionId, userMsg)
+
+                if (!isAnsweringPendingQuestion) {
+                    // The typed message goes into the chat BEFORE the gate, so a denied or
+                    // cancelled fingerprint prompt does not lose what the user wrote. (It is
+                    // stored in the agent's memory only after the gate.)
+                    conversationRepository.insertMessage(sessionId, userMsg)
+
+                    // A new task gets more power, so it needs a fresh fingerprint. A reply
+                    // to an ASK_USER prompt does not: the task is already running.
+                    if (!requireGate("Start a new task", sessionId)) return@launch
+
+                    // Only now is the task being replaced stopped.
+                    replacedWaitingSession?.let { abandonWaitingTask(it) } ?: replacedJob?.cancel()
+
+                    // This is a genuinely new task. If some OTHER session still has an
+                    // unresolved plan proposal sitting in agentState/planManager, resolve
+                    // it explicitly right now, before anything below can silently
+                    // overwrite it out from under that chat - see resolveStaleProposedPlan.
+                    resolveStaleProposedPlan(sessionId)
+                    memoryManager.storeMessage(userMsg, sessionId)
+                } else {
+                    memoryManager.storeMessage(userMsg, sessionId)
+                    conversationRepository.insertMessage(sessionId, userMsg)
+                }
 
                 if (isAnsweringPendingQuestion) {
                     // Re-validate at delivery time, not just at schedule time: only
@@ -665,18 +679,18 @@ class AgentLoop @Inject constructor(
     }
 
     private fun launchRetry(sessionId: String, reason: String, body: suspend () -> Unit) {
+        // The task being replaced is stopped only after the gate says yes (see submitQuery).
         val waitingSession = waitingSessionId
-        if (waitingSession != null && waitingSession != sessionId) {
-            abandonWaitingTask(waitingSession)
-        } else {
-            currentJob?.cancel()
-        }
+        val replacedWaitingSession = if (waitingSession != null && waitingSession != sessionId) waitingSession else null
+        val replacedJob = if (replacedWaitingSession == null) currentJob else null
+        gatePendingJob?.cancel()
 
         _activeTaskSessionId.value = sessionId
 
         val job = scope.launch {
             try {
                 if (!requireGate(reason, sessionId)) return@launch
+                replacedWaitingSession?.let { abandonWaitingTask(it) } ?: replacedJob?.cancel()
 
                 resolveStaleProposedPlan(sessionId)
 
@@ -906,13 +920,22 @@ class AgentLoop @Inject constructor(
      */
     override fun approveProposedPlan(context: Context, planId: String) {
         if (_agentState.value !is AgentState.PlanProposed) return
-        currentJob?.cancel()
+        // A second tap while the fingerprint prompt is open does nothing.
+        val release = approveFlight.tryStart() ?: return
+        val replacedJob = currentJob
+        gatePendingJob?.cancel()
         val job = scope.launch {
             val sessionId = _proposedPlanSessionId.value ?: conversationRepository.ensureCurrentSessionId()
-            // Fresh fingerprint BEFORE the claim: a denied prompt must not consume the
-            // proposal, so the user can still approve it later.
-            if (!requireGate("Approve this plan", sessionId)) return@launch
+            // Fresh fingerprint BEFORE the claim and before anything is cancelled: a denied
+            // prompt must not consume the proposal or stop the running task.
+            try {
+                if (!requireGate("Approve this plan", sessionId)) return@launch
+            } finally {
+                release()
+            }
             if (!claimProposedPlan(_agentState, planId)) return@launch
+            // Only now, with the gate passed and the proposal claimed, is the old task stopped.
+            replacedJob?.cancel()
             runApprovedPlan(
                 state = _agentState,
                 failPlan = {
@@ -925,6 +948,7 @@ class AgentLoop @Inject constructor(
                 runApproved(context, planId)
             }
         }
+        job.invokeOnCompletion { release() }
         currentJob = job
     }
 
@@ -1372,8 +1396,15 @@ class AgentLoop @Inject constructor(
      * A denial leaves a plain message in the chat and runs nothing; there is no retry
      * or fallback and no cached approval.
      */
-    private suspend fun requireGate(reason: String, sessionId: String): Boolean =
-        when (val result = biometricGate.authorize(reason)) {
+    private suspend fun requireGate(reason: String, sessionId: String): Boolean {
+        val me = kotlin.coroutines.coroutineContext[Job]
+        gatePendingJob = me
+        val result = try {
+            biometricGate.authorize(reason)
+        } finally {
+            if (gatePendingJob === me) gatePendingJob = null
+        }
+        return when (result) {
             GateResult.Allowed -> true
             is GateResult.Denied -> {
                 val message = ChatMessage(
@@ -1384,10 +1415,16 @@ class AgentLoop @Inject constructor(
                 )
                 conversationRepository.insertMessage(sessionId, message)
                 onSpeakCallback?.invoke(result.message)
-                _agentState.value = AgentState.Idle
+                // A denial changes nothing: if another task is still running (it was not
+                // cancelled), its state stays; only an idle agent is set back to Idle.
+                val other = currentJob
+                if (other == null || other === me || !other.isActive) {
+                    _agentState.value = AgentState.Idle
+                }
                 false
             }
         }
+    }
 
     /**
      * Asks the user to approve one action before it runs. Returns null when they said yes
@@ -1402,9 +1439,7 @@ class AgentLoop @Inject constructor(
         val canonical = actionDispatcher.canonicalActionName(step.action, params)
         if (canonical !in com.opendroid.ai.core.guard.CoreActions.HANDLERS) return null
         if (canonical in com.opendroid.ai.core.guard.CoreActions.NO_SCREEN_ACTIONS) return null
-        val shown = params.entries.joinToString(", ") { "${it.key}=${it.value.take(60)}" }
-        val question = "Allow this step? ${step.description}\nAction: $canonical" +
-            (if (shown.isNotEmpty()) " ($shown)" else "") + "\nReply yes or no."
+        val question = confirmationQuestion(step.description, canonical, params)
         val result = askForConfirmation(question) { message ->
             conversationRepository.insertMessage(
                 sessionId,

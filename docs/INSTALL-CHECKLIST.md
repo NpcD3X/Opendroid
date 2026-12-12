@@ -10,8 +10,9 @@ here has been done on a real phone by the agent.
 2. On a phone that already has an older OpenDroid (`com.opendroid.aiagent` or
    `com.opendroid.ai`), note that the new package installs **alongside** it; uninstall the old
    one first if only one should remain, after exporting anything you need.
-3. Android 9 (API 28) or newer is recommended. Android 8.x installs, but every fingerprint-gated
-   action is refused (strength cannot be checked).
+3. Android 11 (API 30) or newer is needed. Older phones install the app, but every
+   fingerprint-gated action (starting a task, opening Settings, changing the key) is refused,
+   because the strength of the fingerprint cannot be checked there.
 
 ## Install and first run
 

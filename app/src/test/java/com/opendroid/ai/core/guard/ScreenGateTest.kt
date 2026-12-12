@@ -30,7 +30,10 @@ class ScreenGateTest {
     }
 
     @Test fun `any other app in front pauses`() {
-        listOf("com.android.settings", "com.whatsapp", "com.opendroid.aiagent", "com.example.random", null)
+        listOf(
+            "com.android.settings", "com.whatsapp", "com.opendroid.aiagent", "com.npcd3x.opendroid",
+            "com.example.random", null
+        )
             .forEach { assertTrue(it.toString(), paused(firefox.copy(packageName = it))) }
     }
 

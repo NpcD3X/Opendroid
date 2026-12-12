@@ -29,7 +29,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableOpenDroidEdgeToEdge(isDarkTheme = true)
         super.onCreate(savedInstanceState)
-        gateActivityProvider.current = this
 
         // Start foreground assistant service only if RECORD_AUDIO permission is granted
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
@@ -52,8 +51,19 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Only a resumed activity can show the fingerprint prompt.
+        gateActivityProvider.attach(this)
+    }
+
+    override fun onPause() {
+        gateActivityProvider.detach(this)
+        super.onPause()
+    }
+
     override fun onDestroy() {
-        gateActivityProvider.current = null
+        gateActivityProvider.detach(this)
         super.onDestroy()
         // We want the foreground service to continue running even if UI is destroyed
         // to maintain wake word tracking, but we can stop it if the user wants full quit.

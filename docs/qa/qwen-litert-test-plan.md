@@ -47,7 +47,7 @@ Inference will not complete unless these hold. **Do not log product bugs until s
 
 **Known-good config:** physical arm64 device with ≥ 6 GB RAM, or emulator launched with `-memory 4096` on a host with ≥ 8 GB. The 6.7 GB host used on 2026-07-29 cannot satisfy E1 and E2 simultaneously.
 
-**Environment defect already found (E6):** `adb push` into the app's external files dir leaves files owned by `shell`; the app then reports the model as **Not Downloaded** and Storage Cleanup shows 0 B. Workaround: `adb root` then `chown -R <app-uid>` on the ext4 path `/data/media/0/Android/data/com.opendroid.aiagent/files/models`. Decide whether this warrants a product fix (a readability check with a clear error) or stays a test-harness note.
+**Environment defect already found (E6):** `adb push` into the app's external files dir leaves files owned by `shell`; the app then reports the model as **Not Downloaded** and Storage Cleanup shows 0 B. Workaround: `adb root` then `chown -R <app-uid>` on the ext4 path `/data/media/0/Android/data/com.npcd3x.opendroid/files/models`. Decide whether this warrants a product fix (a readability check with a clear error) or stays a test-harness note.
 
 ---
 

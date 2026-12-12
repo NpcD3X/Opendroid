@@ -183,4 +183,85 @@ class AgentFolderTest {
         refused(AgentFolder(root).list())
         refused(AgentFolder(root).create("notes.txt", "x"))
     }
+
+    @Test fun `the file limit counts only the files list shows`() {
+        val f = folder()
+        val root = dir(f)
+        assertTrue(root.mkdirs())
+        repeat(AgentFolder.MAX_FILES - 1) { i -> File(root, "f$i.txt").writeText("x") }
+        // Files that list() hides must not use up the limit.
+        File(root, ".hidden.txt").writeText("x")
+        File(root, "data.bin").writeText("x")
+        File(root, "no-extension").writeText("x")
+        File(root, "sub.txt").mkdir()
+
+        assertTrue(f.create("last.txt", "x") is Outcome.Created)
+        refused(f.create("one-more.txt", "x"))
+        assertEquals(AgentFolder.MAX_FILES, (f.list() as Outcome.Listed).files.size)
+    }
+
+    @Test fun `a created file is complete and leaves no temporary file behind`() {
+        val f = folder()
+
+        assertTrue(f.create("notes.txt", "hello\nworld") is Outcome.Created)
+
+        assertEquals(listOf("notes.txt"), dir(f).list()!!.toList())
+        assertEquals("hello\nworld", File(dir(f), "notes.txt").readText())
+    }
+
+    @Test fun `a refused create leaves no temporary file behind`() {
+        val f = folder()
+        assertTrue(f.create("notes.txt", "first") is Outcome.Created)
+
+        refused(f.create("notes.txt", "second"))
+        refused(f.create("bad name.txt", "x"))
+
+        assertEquals(listOf("notes.txt"), dir(f).list()!!.toList())
+        assertEquals("first", File(dir(f), "notes.txt").readText())
+    }
+
+    @Test fun `a leftover temporary file from a crash is hidden and cleaned up on the next create`() {
+        val f = folder()
+        val root = dir(f)
+        assertTrue(root.mkdirs())
+        File(root, ".tmp-0123456789abcdef").writeText("half written")
+
+        assertTrue((f.list() as Outcome.Listed).files.isEmpty())
+        assertTrue(f.create("notes.txt", "ok") is Outcome.Created)
+
+        assertEquals(listOf("notes.txt"), root.list()!!.toList())
+    }
+
+    @Test fun `a temporary file name can never be read or created by name`() {
+        val f = folder()
+        refused(f.read(".tmp-0123456789abcdef"))
+        refused(f.create(".tmp-0123456789abcdef", "x"))
+    }
+
+    @Test fun `many threads creating the same name produce exactly one complete file`() {
+        val f = folder()
+        val results = java.util.Collections.synchronizedList(mutableListOf<Outcome>())
+
+        val threads = (1..8).map { n ->
+            Thread { results += f.create("race.txt", "writer-$n".repeat(50)) }
+        }
+        threads.forEach { it.start() }
+        threads.forEach { it.join() }
+
+        assertEquals(1, results.count { it is Outcome.Created })
+        assertEquals(7, results.count { it is Outcome.Refused })
+        val text = File(dir(f), "race.txt").readText()
+        val n = text.removePrefix("writer-").takeWhile { it.isDigit() }
+        assertEquals("writer-$n".repeat(50), text)
+        assertEquals(listOf("race.txt"), dir(f).list()!!.toList())
+    }
+
+    @Test fun `log names keep valid names and replace anything else with its length`() {
+        assertEquals("notes.txt", AgentFolder.logName("notes.txt"))
+        assertEquals("", AgentFolder.logName(null))
+        assertEquals("", AgentFolder.logName(""))
+        assertEquals("(invalid name, 5 characters)", AgentFolder.logName("a/../"))
+        assertEquals("(invalid name, 5000 characters)", AgentFolder.logName("a".repeat(5_000)))
+        assertEquals("(invalid name, 7 characters)", AgentFolder.logName("a\nb\tc\nd"))
+    }
 }
