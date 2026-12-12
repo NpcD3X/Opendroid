@@ -14,6 +14,7 @@ import com.opendroid.ai.core.llm.buildChatRequest
 import com.opendroid.ai.core.llm.buildPlanningRequest
 import com.opendroid.ai.core.llm.prompts.AgentPrompts
 import com.opendroid.ai.core.memory.MemoryManager
+import com.opendroid.ai.core.memory.ChatPageText
 import com.opendroid.ai.core.memory.ExecutionHistoryPrivacy
 import com.opendroid.ai.core.security.BiometricGate
 import com.opendroid.ai.core.security.GateResult
@@ -1666,7 +1667,16 @@ class AgentLoop @Inject constructor(
         )
         // Text read from a page or a file is not copied into long-term memory.
         if (badge != "Page text" && badge != "File text") memoryManager.storeMessage(assistantMsg, sessionId)
-        conversationRepository.insertMessage(sessionId, assistantMsg)
+        if (badge == "Page text") {
+            // Page text is shown live but stored only as a short line (see ChatPageText).
+            val stored = assistantMsg.copy(
+                text = ChatPageText.storedLine(summaryText.length),
+                modelBadge = "System"
+            )
+            conversationRepository.insertWithLiveText(sessionId, stored, assistantMsg)
+        } else {
+            conversationRepository.insertMessage(sessionId, assistantMsg)
+        }
 
         _agentState.value = AgentState.Speaking(summaryText)
         onSpeakCallback?.invoke(summaryText)

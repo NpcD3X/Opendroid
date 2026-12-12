@@ -8,6 +8,9 @@ import com.opendroid.ai.data.db.entities.ChatSessionEntity
 import com.opendroid.ai.data.db.entities.ConversationEntity
 import com.opendroid.ai.data.models.ChatMessage
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -40,6 +43,11 @@ class ConversationRepository @Inject constructor(
     // their own session - a fresh install must end up with exactly one.
     private val ensureSessionMutex = Mutex()
 
+    // Full text of messages whose stored copy is only a short line (page text read from a
+    // screen). Memory only: never written to the database, gone when the user switches or
+    // clears a chat and when the app process ends. Keyed by message id.
+    private val liveText = MutableStateFlow<Map<String, ChatMessage>>(emptyMap())
+
     /**
      * Messages of the currently active session, oldest first. Reactive to both
      * message changes and to the user switching sessions - the current-session
@@ -52,6 +60,7 @@ class ConversationRepository @Inject constructor(
             conversationDao.getMessagesForSession(sessionId ?: ensureCurrentSessionId())
         }
         .map { entities -> entities.map { it.toChatMessage() } }
+        .combine(liveText) { stored, live -> mergeLiveText(stored, live) }
 
     /** Every chat session, most recently active first. */
     val sessions: Flow<List<ChatSession>> = chatSessionDao.getAllSessions().map { entities ->
@@ -78,6 +87,21 @@ class ConversationRepository @Inject constructor(
         chatSessionDao.touch(sessionId, message.timestamp)
     }
 
+    /**
+     * Stores [stored] (a short line, no sensitive text) in the database and shows [live] (same
+     * id, the full text) in the chat for as long as the app stays in this chat. After a chat
+     * switch, a clear or a restart only [stored] is left.
+     */
+    suspend fun insertWithLiveText(sessionId: String, stored: ChatMessage, live: ChatMessage) {
+        require(stored.id == live.id) { "stored and live must be the same message" }
+        insertMessage(sessionId, stored)
+        liveText.update { it + (live.id to live) }
+    }
+
+    private fun dropLiveText() {
+        liveText.value = emptyMap()
+    }
+
     /** Last [limit] messages of the current session, chronological order. */
     suspend fun getLastMessages(limit: Int): List<ChatMessage> =
         getLastMessages(ensureCurrentSessionId(), limit)
@@ -100,6 +124,7 @@ class ConversationRepository @Inject constructor(
 
     /** Clears every message of [sessionId], leaving the session itself intact. */
     suspend fun clearSession(sessionId: String) {
+        dropLiveText()
         conversationDao.clearSession(sessionId)
     }
 
@@ -110,6 +135,7 @@ class ConversationRepository @Inject constructor(
      * whichever chat happens to be current.
      */
     suspend fun clearAllSessions() {
+        dropLiveText()
         conversationDao.clearAll()
     }
 
@@ -130,6 +156,7 @@ class ConversationRepository @Inject constructor(
 
     /** Creates a new, empty session, makes it current, and returns its id. */
     suspend fun createSession(title: String = "New Chat"): String {
+        dropLiveText()
         val id = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
         database.withTransaction {
@@ -143,6 +170,7 @@ class ConversationRepository @Inject constructor(
 
     /** Switches which session [conversations]/[insertMessage]/[getLastMessages]/[clearCurrentSession] act on. */
     suspend fun switchToSession(sessionId: String) {
+        dropLiveText()
         chatSessionDao.markCurrent(sessionId)
     }
 
@@ -158,6 +186,7 @@ class ConversationRepository @Inject constructor(
      * creates a fresh one - the app is never left without an active session.
      */
     suspend fun deleteSession(sessionId: String) {
+        dropLiveText()
         database.withTransaction {
             val wasCurrent = chatSessionDao.getCurrentSessionOnce()?.id == sessionId
             conversationDao.clearSession(sessionId)
@@ -218,3 +247,7 @@ class ConversationRepository @Inject constructor(
         isCurrent = isCurrent
     )
 }
+
+/** The stored messages, each replaced by its live (full text) version while one exists. */
+internal fun mergeLiveText(stored: List<ChatMessage>, live: Map<String, ChatMessage>): List<ChatMessage> =
+    if (live.isEmpty()) stored else stored.map { live[it.id] ?: it }

@@ -271,6 +271,14 @@ Numbers are GitHub numbers. Nothing below has been run on a phone. CI (unit test
 - **Clear-data hint after 3 "try again" denials in a row** (`TryAgainTracker`, in memory, reset by any other outcome and by a restart). Only the exact "try again" message counts. A tampered or corrupted token still loops on "try again"; the hint now tells the user the way out, but whether a bounded retry or a separate message is better is still a decision.
 - **NOT verified:** no phone run; how the markers look in the chat bubble on a real device; whether the hint appears at a sensible moment with a real Keystore failure (none could be provoked on CI).
 
+## Page text no longer saved in the chat table (build/no-page-text-in-chat, 2026-12-12)
+
+- **Change:** the `Page text` summary is shown live (memory only) and the conversations table gets only `Page text read: N characters`. See `docs/PAGE-TEXT-SCRUB.md`, last section. This closes the open gap noted under #16 (the chat message holding page text in the chat database).
+- **Checked (JVM, real in-memory Room):** the table never contains the text; the chat shows the full text while the user stays; switching chat, new chat, clear, clear-all drop the live text; other messages unaffected; the merge helper; a source tripwire that the agent uses only the live path for this badge.
+- **What the user loses:** page text can no longer be read again after leaving the chat or restarting the app.
+- **NOT verified:** how it looks on the phone; behaviour with a real long task; the `AgentLoop` path is pinned by a source check, not run.
+- **Open gaps:** `File text` summaries remain stored in full; live text also exists in the agent's "speaking" state and the spoken output while it is spoken; the live text survives a bottom-tab change (it is dropped only on chat switch, clear or restart); edit-and-resend deleting messages leaves their live text in memory until the next drop (invisible, memory only).
+
 ## Release signing job and install checklist (build/release-sign, 2026-12-12)
 
 - **New CI jobs** (appended to `.github/workflows/android-ci.yml`, nothing else in the workflow changed): `sign-release-check (throwaway key)` on pull requests and `sign-release (R8 release APK, fixed key)` on pushes to `main`. Both take the `app-release-unsigned` artifact the `release-build` job already uploads (the APK built with `-PallowUnsignedRelease`). `sign-release` uses the same protected environment (`debug-signing`), the same three secrets, the same key and the same `apksigner` commands as `sign`, never checks out the repository, never runs Gradle, and uploads `opendroid-release-signed` for 7 days. The existing `sign` job is unchanged. No new secrets.
