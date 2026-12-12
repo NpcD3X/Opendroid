@@ -65,6 +65,11 @@ object AppPolicy {
         "com.google.android.inputmethod.latin",
         "com.huawei.android.launcher",
         "com.android.launcher3",
+        // Huawei file managers (EMUI Files, HarmonyOS Files). Names not all confirmed on a
+        // device; an extra name on a never-list is harmless.
+        "com.huawei.hmos.files",
+        "com.huawei.filemanager",
+        "com.huawei.hidisk",
         // This app itself: the new install id, the old ids and the namespace.
         "com.npcd3x.opendroid",
         "com.opendroid.aiagent",

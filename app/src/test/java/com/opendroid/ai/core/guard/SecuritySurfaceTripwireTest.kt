@@ -122,9 +122,9 @@ class SecuritySurfaceTripwireTest {
 
     @Test fun `never-list changes only with this test updated`() {
         // Size and SHA-256 of the sorted list. Update both numbers on purpose.
-        assertEquals(47, AppPolicy.NEVER_LIST.size)
+        assertEquals(50, AppPolicy.NEVER_LIST.size)
         assertEquals(
-            "6e06e0b90f7a58a4e87949740883448f6990861b1109cde77ddfafc412d5f152",
+            "84a74087cfc4897a103b83643c8a571a220ba67087708f6ecf6975494033aaa0",
             sha256(AppPolicy.NEVER_LIST.sorted().joinToString("\n"))
         )
     }
