@@ -40,3 +40,19 @@ longer stored in the plan row, task history or action log.
 - `TYPE_TEXT` content is redacted by the same paths; nothing else was touched.
 - The plan row remains unencrypted until plan PR 9; the scrub keeps page text out, not
   all metadata.
+
+## Page text in the chat (build/no-page-text-in-chat)
+
+The `Page text` chat summary is no longer saved to the conversations table.
+
+- **Shown live:** `ConversationRepository.insertWithLiveText` keeps the full summary in
+  memory (a map keyed by message id) and the chat flow shows it instead of the stored row.
+- **Stored:** only `Page text read: N characters` (badge `System`) is written to the table.
+  The model's chat history (`getLastMessages`) reads the table, so it also sees only that line.
+- **Gone:** the live text is dropped when the user switches to another chat, starts a new chat,
+  deletes a chat, clears a chat or all history, and when the app process ends.
+- **What the user loses:** reading the page text again after leaving that chat or restarting
+  the app. The chat then shows only the character count. (Run the task again to read the page.)
+- **Not covered:** `File text` summaries (what the agent read from its own folder) are still
+  stored in full; the folder's file stays the source. The spoken text and the on-screen
+  "speaking" state still carry the summary while it is spoken (memory only).
