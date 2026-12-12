@@ -3,6 +3,7 @@ package com.opendroid.ai.core.guard
 import com.opendroid.ai.accessibility.OpenDroidAccessibilityService
 import com.opendroid.ai.actions.base.Action
 import com.opendroid.ai.actions.base.ActionResult
+import com.opendroid.ai.core.storage.AgentFolder
 import android.content.Context
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
@@ -72,7 +73,7 @@ class ActionGuard internal constructor(private val store: ActionLogStore) {
             "TYPE_TEXT" -> "chars=${params["content"]?.length ?: 0}"
             // File name and size only: the folder's text is never logged.
             "AGENT_FOLDER_READ", "AGENT_FOLDER_CREATE" ->
-                "file=${params["filename"].orEmpty()} bytes=$bytes"
+                "file=${AgentFolder.logName(params["filename"])} bytes=$bytes"
             "AGENT_FOLDER_LIST" -> "count=${(result as? ActionResult.Success)?.dataMap?.get("count").orEmpty()}"
             else -> ""
         }

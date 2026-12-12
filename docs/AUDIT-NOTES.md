@@ -195,3 +195,63 @@ Today the list is Firefox only. The never-list stays in force either way.
 - `MemoryTestFakes.kt`: shared in-memory fakes that used to live inside the deleted habit-engine test.
 - New: `UntrustedTextTest`, `AgentPromptsTest`, `PromptInjectionTest`, `AutoApproveRemovedGuardTest`.
 - `StorageWorkspaceProviderTest`: removed the test that ran WRITE/READ/LIST/DELETE_FILE through `AdvancedControlActions` (those handlers are deleted; the file actions return in the agent-folder PR with a narrower design).
+
+## Merged since the last update: #13, #15, #16, #17 (updated 2026-12-12)
+
+Numbers are GitHub numbers. Nothing below has been run on a phone. CI (unit tests, Lint, instrumented tests on API 26 and 36, R8 release build) is the only compiler and test runner, and the emulators have no enrolled fingerprint.
+
+### #13 Agent folder (list, read, create)
+**Checked (JVM tests, CI green):** name rules (ASCII, `.txt`/`.md`, no leading dot, no `..`, no look-alikes), canonical direct-child check, symlink refusal on list/read/create, no overwrite (`CREATE_NEW` at the time, now temp file + move, see audit finding 11), 64 KB / 100 files / 5 MB caps, strict UTF-8 read, control characters refused on create, refusals are hard stops (`Declined`), `content` is a sensitive param (stored plans and history keep only name + size), the action log holds name and size only, results are fenced as "file text", source tripwires keep other code from opening the folder.
+**NOT verified:** any run on a phone (real `filesDir`, real file system, f2fs/ext4 behaviour); the model's behaviour with the three actions; that the confirmation card reads well.
+**Open gaps:**
+- Stored text is unencrypted until plan PR 9.
+- Bidi and zero-width characters are accepted on create (they are fenced on read, so this only affects what the user sees in the file).
+- A check-then-open gap between `resolve()` and the open remains (the folder is app-private, so only the app itself could race it). Low.
+- `AGENT_FOLDER_CREATE` is labelled `ActionRisk.REVERSIBLE` although the agent cannot delete or undo it (audit item 13, left open).
+- `ReEvaluationEngine` labels the whole outcomes block "file text" when any step is an `AGENT_FOLDER_READ`, even if the block also holds page text. Label only (audit item 14, left open).
+- The #13 description said the approval card names only the file. The card in fact showed every parameter, cut to 60 characters (audit item 2). Fixed in the audit-fix PR; `docs/AGENT-FOLDER.md` corrected.
+
+### #15 Fingerprint gate
+**Checked (JVM tests, CI green):** the gate interface and `GateResult`, the setup policy (key/token combinations, never recreated), the cipher helper with a software key (round trip, changed token fails), availability message mapping, every entry point calls the gate (source tripwires), approval gates before the proposal is claimed, `GATED_ACTIONS` enforcement (empty today), Settings/key/connection-test flows with a fake gate, no `DEVICE_CREDENTIAL`, no key deletion, no reflection. The two bugs found by hand (reflection call to a non-existent API, AAD mismatch) are fixed and pinned by tripwires.
+**NOT verified:** everything that needs hardware: the real prompt, a successful authentication, Keystore binding, lockout, enrolling a new fingerprint after the key exists, "weak only" sensors, the security-update case, behaviour on Android 10 and older (denied), whether the system prompt stays attached while `MainActivity` is resumed.
+**Independent audit of #17's code (read-only, 2026-12-12), findings and status:**
+
+| # | Finding | Status |
+|---|---|---|
+| 1 | Running task cancelled before the gate (retry, resume, approve); two Approve taps queue two prompts | Fixed in the audit-fix PR: gate first, cancel only after `Allowed`; second tap does nothing (`SingleFlight`) |
+| 2 | Confirmation card cut every value to 60 characters (text up to 64 KB approved unseen) | Fixed: full value up to 500 characters, then "[N more characters not shown]"; line breaks shown as a symbol |
+| 3 | `MIN_API = 28` but API 28-29 always denied (strength unchecked) | Fixed: `MIN_API = 30`, dead branches removed, docs agree. Android 10 and older cannot use the gate, so on them every gated action is refused |
+| 4 | Any Keystore exception showed "clear this app's data" | Fixed: only `KeyPermanentlyInvalidatedException` / `UnrecoverableKeyException` (also as a cause) lock; everything else says "try again" |
+| 5 | `GateActivityProvider` set in `onCreate`, cleared in `onDestroy`, even for a stopped activity | Fixed: attach in `onResume`, detach in `onPause`/`onDestroy`, only if still current |
+| 6 | No timeout; a prompt that never returns blocks later gated actions | Fixed: 60 s per call, then cancelled and denied (fail closed) |
+| 7 | Settings key field prompts 1 s after typing stops and a denial reverts the typed key | **Open** (skipped by decision) |
+| 8 | A denied start prompt dropped the typed message | Fixed: the message is saved to the chat before the gate (memory storage still happens after it) |
+| 9 | Raw model-supplied file name written to the action log | Fixed: only a valid name is logged, anything else as "(invalid name, N characters)" |
+| 10 | 100-file limit counted files that `list()` hides | Fixed by making the limit count exactly what `list()` shows (the 5 MB total still counts every file) |
+| 11 | Non-atomic create could leave a truncated file that blocks the name | Fixed: hidden temp file, flush, move without replace; stale temp files cleaned on the next create |
+| 12 | Content unencrypted; bidi/zero-width characters accepted | **Open** (plan PR 9; skipped by decision) |
+| 13 | `AGENT_FOLDER_CREATE` risk label `REVERSIBLE` | **Open** (skipped by decision) |
+| 14 | "file text" label covers a mixed outcomes block | **Open** (skipped by decision) |
+
+**Open gaps, new or left by the fixes:**
+- The gate order in `AgentLoop` is pinned by source tripwires (`GateOrderGuardTest`) and by tests of the helpers it uses, not by running `AgentLoop`; no test builds an `AgentLoop`.
+- A stored token that no longer decrypts (tampering, or a corrupted preferences file) is now a "try again" denial, not a lock, so it would repeat forever; clearing the app's data is the only way out, and the message does not say so. Needs a decision (a bounded retry count, or a separate message).
+- The 60 s timeout, the `onResume`/`onPause` attachment and the new Android 11 minimum are untested on a device. If the system prompt pauses the activity on some phone, the prompt itself is unaffected (the activity is captured when it starts), but a second call during that moment would be denied with "Open the app and try again".
+- A new-task request still pins `_activeTaskSessionId` to the new chat before the gate; if the prompt is then denied while an older task runs in another chat, that pin stays (the old task writes to its own session id, so no message is misattributed, but the "active chat" indicator may differ).
+- Gate-pending jobs are cancelled at once by a newer request; a running task is only cancelled after the newer request passes its gate. This is intended and should be walked through on the phone (test list items 10-12 in `docs/FINGERPRINT-GATE.md`).
+- `Files.move` without options (used for the atomic create) was not run on Android storage. If a phone's file system rejects it, creating a file fails with "I couldn't create that file" and nothing is written; it never overwrites.
+
+### #16 Page-text scrub
+**Checked (JVM tests, CI green):** a `GET_SCREEN_TEXT` result is stored in the plan row and task history only as `Page text: <n> characters`; the action log has no page text; the in-memory result still reaches the re-check, fenced as untrusted; the page text is added to the redaction secrets so later echoes are scrubbed.
+**NOT verified:** a full run (AgentLoop + Room together; the plan row, history and sanitizer are tested through their own classes); what Firefox returns on a real page; whether a page text echoed by the model in a different form (rephrased, split) escapes the scrub; whether the chat summary (still shown with the `Page text` badge) should also be shortened.
+**Open gaps:** the chat message itself still holds the page text on screen and in the chat database (unencrypted until plan PR 9); the scrub is exact-string based and cannot catch paraphrases.
+
+### #17 Plan PR 8: new app id, permissions cleanup, text
+**Checked (JVM tests, CI green):** applicationId `com.npcd3x.opendroid` in `app/build.gradle` (namespace stays `com.opendroid.ai`, the code package); the new id is on the never-list next to the two old ids (`AppPolicyTest`); the exact manifest permission set (INTERNET, ACCESS_NETWORK_STATE, FOREGROUND_SERVICE, FOREGROUND_SERVICE_SPECIAL_USE, USE_BIOMETRIC, POST_NOTIFICATIONS, BIND_ACCESSIBILITY_SERVICE), Firefox-only `<queries>`, no all-packages permission, exact network host list and cleartext off, exact dependency list, exact allow-list and never-list hash (`SecuritySurfaceTripwireTest`). Read-only app-id sweep: no hard-coded old id remains in code, manifest, accessibility config, proguard rules or workflows; tests `TargetAppGuardTest` and `ScreenGateTest` now also cover the new id.
+**NOT verified:** that the APK installs next to an older build on a phone, that Firefox is visible through `<queries>`, that the About/Help/Privacy/Terms text is accurate to the running app, the foreground-service behaviour with the reduced permissions, first-run flow with the smaller permission set.
+**Open gaps:**
+- `MainActivity` and `Navigation.kt` still check `RECORD_AUDIO` before starting `OpenDroidService`. The permission is no longer declared, so the check is always false (inert). Remove with the service cleanup.
+- The Permissions screen listed cards for permissions that no longer exist; fixed in #18 (only Notifications and Accessibility). `StorageWorkspaceProvider` and its custom-folder code remain; the screen can no longer set a custom folder, an older saved choice would still apply. Remove in plan PR 9.
+- Old release notes (`RELEASE.md`, `docs/RELEASE.md`) keep the old package id on purpose, each line now marked "old id".
+- **Decision for you:** `website/about.html` and `website/contributor.html` still link to `JMAN730/opendroid` (GitHub, releases, GitHub Pages) and a Product Hunt badge. They are the upstream project's links, not package strings; left untouched.
+- `docs/INSTALL-CHECKLIST.md` now says Android 11 or newer is needed (the gate minimum).

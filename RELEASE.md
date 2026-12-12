@@ -65,7 +65,7 @@ v1.0.9 is a stability, privacy and safety release: 50 fixes across actions, auto
 * **`app-release.aab`**: `98ef49f2fd7039441837ec9269a1b71fa4519fe93503bbfa812b0b3966d6c98f`
 
 ### Build Configuration
-* **Package**: `com.opendroid.aiagent`
+* **Package**: `com.opendroid.aiagent` (old id; the app id is now `com.npcd3x.opendroid`)
 * **Version Code**: 10
 * **Version Name**: 1.0.9
 * **Min SDK**: 26 (Android 8.0)
@@ -109,7 +109,7 @@ Not published as a GitHub release. These changes first ship in v1.0.9.
 * **`app-release.aab`**: `e55cbad2dc745c790b4ac5f2b714069d0f41f229b87486d2873ae2505c864517`
 
 ### Build Configuration
-* **Package**: `com.opendroid.aiagent`
+* **Package**: `com.opendroid.aiagent` (old id; the app id is now `com.npcd3x.opendroid`)
 * **Version Code**: 9
 * **Version Name**: 1.0.8
 * **Min SDK**: 26 (Android 8.0)
@@ -166,7 +166,7 @@ Current release. Sideload the APK for direct install, or use the AAB for Play St
 * **`app-release.aab`**: `03186f5d4410c7f758d0ec215dc49f61aa0945bb61e5ba78c47a804611eab29b`
 
 ### Build Configuration
-* **Package**: `com.opendroid.aiagent`
+* **Package**: `com.opendroid.aiagent` (old id; the app id is now `com.npcd3x.opendroid`)
 * **Version Code**: 8
 * **Version Name**: 1.0.7
 * **Min SDK**: 26 (Android 8.0)
@@ -225,7 +225,7 @@ Current release. Sideload the APK for direct install, or use the AAB for Play St
 * **`app-release.aab`**: `de9bd177e4274cc97ec45913d2ce2e59389291bed45d0eddbd770bbe9e956f23`
 
 ### Build Configuration
-* **Package**: `com.opendroid.aiagent`
+* **Package**: `com.opendroid.aiagent` (old id; the app id is now `com.npcd3x.opendroid`)
 * **Version Code**: 7
 * **Version Name**: 1.0.6
 * **Min SDK**: 26 (Android 8.0)

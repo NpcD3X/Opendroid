@@ -17,9 +17,15 @@ no permission, no ContentResolver, MediaStore or external-storage API.
 - **Path check on every call, including READ:** `canonicalFile` must be a direct
   child of the canonical folder, and the target must not be a symlink. A planted file
   that grows after the check is still refused if it is over 64 KB.
-- **CREATE is atomic:** `StandardOpenOption.CREATE_NEW`, so an existing name (or a
-  symlink) fails the open itself, not a check-then-write.
-- **Caps:** 64 KB per file, 100 files, 5 MB total. UTF-8 only; NUL and control
+- **CREATE is atomic and never overwrites:** the text is written to a hidden temporary
+  file (`.tmp-<random>`), flushed, then moved into place without `REPLACE_EXISTING` and
+  without `ATOMIC_MOVE` (an atomic rename would silently replace a file), so an existing
+  name fails the move. A crash while writing leaves only a hidden temporary file, never a
+  half-written file under the real name; leftover temporary files are removed on the next
+  create. The name check also runs before the write.
+- **Caps:** 64 KB per file, 100 files, 5 MB total. The 100-file limit counts exactly the
+  files `list()` shows (the temporary and hidden files are not counted); the 5 MB limit
+  counts every regular file in the folder. UTF-8 only; NUL and control
   characters are refused (`\n`, `\r`, `\t` are allowed).
 - **Refusals are hard stops:** handlers return `ActionResult.Declined`, so a bad name
   or a full folder stops the plan; no fallback, no retry.
@@ -40,10 +46,13 @@ no permission, no ContentResolver, MediaStore or external-storage API.
   gets the `File text` badge and is not copied into long-term memory (same rule as
   `Page text`).
 - **CREATE:** `content` is declared `sensitiveParams`, so `PlanPrivacy` and
-  `ExecutionHistoryPrivacy` redact it in stored plans/history. The approval card and
-  spoken prompt name the file only, never its content.
+  `ExecutionHistoryPrivacy` redact it in stored plans/history. The approval card shows every parameter: the file
+  name and the content, the content in full when it is at most 500 characters, otherwise
+  the first 500 plus "[N more characters not shown]". Line breaks in a value are shown as a
+  visible symbol, so a value cannot fake lines of the card.
 - **Action log:** `ActionGuard` (still the only writer) records
-  `file=<name> bytes=<n>` for READ/CREATE and `count=<n>` for LIST, never text. Same
+  `file=<name> bytes=<n>` for READ/CREATE (a name that is not a valid file name is logged
+  only as `(invalid name, <n> characters)`) and `count=<n>` for LIST, never text. Same
   append-only daily file and 30-day cleanup.
 
 ## Verified
@@ -84,12 +93,13 @@ no permission, no ContentResolver, MediaStore or external-storage API.
 ## Phone test steps
 
 1. Ask the agent to "save a note called notes.txt with the text: hello world". The
-   confirmation card must name `notes.txt` only and must not show the text to be
-   saved. Approve.
+   confirmation card must show `filename=notes.txt` and `content=hello world`. Try a long
+   text (over 500 characters): the card must say how many characters it did not show.
+   Approve.
 2. Ask it to "list the files in your agent folder": it should show `notes.txt` with a
    size, and ask before the step.
 3. Ask it to "read notes.txt". The reply should carry the `File text` badge and the
-   text; the approval card should name the file only.
+   text; the approval card shows the file name.
 4. Ask it to create `notes.txt` again: the step must be refused and the plan stop;
    the original content must be unchanged.
 5. In Settings -> Action log, the three lines must show
