@@ -1,14 +1,12 @@
 package com.opendroid.ai.core.permissions
 
+/**
+ * One card per permission the app really declares and uses (see AndroidManifest.xml):
+ * POST_NOTIFICATIONS (runtime, API 33+) and the accessibility service (manual, in Settings).
+ * PermissionModelTest pins this list; adding a card needs a manifest entry and a test change.
+ */
 enum class PermissionCardId {
-    MICROPHONE,
-    LOCATION,
-    SMS_TELEPHONY,
-    CONTACTS_CALENDAR,
-    CAMERA,
     NOTIFICATIONS,
-    STORAGE,
-    WRITE_SETTINGS,
     ACCESSIBILITY,
 }
 
@@ -29,51 +27,13 @@ fun runtimePermissions(
     card: PermissionCardId,
     sdkInt: Int,
 ): List<String> = when (card) {
-    PermissionCardId.MICROPHONE -> listOf(
-        "android.permission.RECORD_AUDIO",
-    )
-
-    PermissionCardId.LOCATION -> listOf(
-        "android.permission.ACCESS_FINE_LOCATION",
-        "android.permission.ACCESS_COARSE_LOCATION",
-    )
-
-    PermissionCardId.SMS_TELEPHONY -> listOf(
-        "android.permission.SEND_SMS",
-        "android.permission.CALL_PHONE",
-        "android.permission.READ_SMS",
-        "android.permission.RECEIVE_SMS",
-        "android.permission.READ_PHONE_STATE",
-    )
-
-    PermissionCardId.CONTACTS_CALENDAR -> listOf(
-        "android.permission.READ_CONTACTS",
-        "android.permission.WRITE_CONTACTS",
-        "android.permission.READ_CALENDAR",
-    )
-
-    PermissionCardId.CAMERA -> listOf(
-        "android.permission.CAMERA",
-    )
-
     PermissionCardId.NOTIFICATIONS -> if (sdkInt >= 33) {
         listOf("android.permission.POST_NOTIFICATIONS")
     } else {
         emptyList()
     }
 
-    PermissionCardId.STORAGE -> if (sdkInt < 30) {
-        listOf(
-            "android.permission.READ_EXTERNAL_STORAGE",
-            "android.permission.WRITE_EXTERNAL_STORAGE",
-        )
-    } else {
-        emptyList()
-    }
-
-    PermissionCardId.WRITE_SETTINGS,
-    PermissionCardId.ACCESSIBILITY,
-    -> emptyList()
+    PermissionCardId.ACCESSIBILITY -> emptyList()
 }
 
 fun allRuntimePermissions(sdkInt: Int): List<String> =
@@ -223,9 +183,6 @@ fun cardButtonLabel(
     if (card in snapshot.appInfoOffered && status.isMissingRuntime()) {
         return "App info"
     }
-    if (card == PermissionCardId.STORAGE && snapshot.sdkInt >= 30) {
-        return if (status == CardStatus.MANUAL_GRANTED) "Change folder" else "Choose folder"
-    }
     return when (status) {
         CardStatus.GRANTED -> "Granted"
         CardStatus.PARTIAL -> "Grant rest"
@@ -239,9 +196,6 @@ fun cardActionEnabled(
     card: PermissionCardId,
     snapshot: PermissionsSnapshot,
 ): Boolean {
-    if (card == PermissionCardId.STORAGE && snapshot.sdkInt >= 30) {
-        return true
-    }
     return when (statusFor(card, snapshot)) {
         CardStatus.GRANTED,
         CardStatus.MANUAL_GRANTED,
@@ -262,13 +216,6 @@ fun cardStatusLine(
     val permissions = runtimePermissions(card, snapshot.sdkInt)
     if (card in snapshot.appInfoOffered && status.isMissingRuntime()) {
         return "Android won't ask again. Open app settings, then Permissions → ${settingsPathName(card)}."
-    }
-    if (card == PermissionCardId.STORAGE && snapshot.sdkInt >= 30) {
-        return if (status == CardStatus.MANUAL_GRANTED) {
-            "Custom folder active."
-        } else {
-            "App workspace active. Tap to select a custom folder."
-        }
     }
 
     return when (status) {
@@ -366,13 +313,6 @@ private fun returnedSummary(
 }
 
 private fun settingsPathName(card: PermissionCardId): String = when (card) {
-    PermissionCardId.MICROPHONE -> "Microphone"
-    PermissionCardId.LOCATION -> "Location"
-    PermissionCardId.SMS_TELEPHONY -> "SMS & telephony"
-    PermissionCardId.CONTACTS_CALENDAR -> "Contacts & calendar"
-    PermissionCardId.CAMERA -> "Camera"
     PermissionCardId.NOTIFICATIONS -> "Notifications"
-    PermissionCardId.STORAGE -> "Files and media"
-    PermissionCardId.WRITE_SETTINGS -> "Modify system settings"
     PermissionCardId.ACCESSIBILITY -> "Accessibility"
 }
