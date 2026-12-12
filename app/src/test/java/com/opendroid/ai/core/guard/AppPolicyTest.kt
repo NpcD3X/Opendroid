@@ -29,7 +29,8 @@ class AppPolicyTest {
         "com.android.permissioncontroller", "com.android.packageinstaller",
         "com.google.android.packageinstaller", "com.google.android.documentsui",
         "com.android.systemui", "com.google.android.inputmethod.latin",
-        "com.huawei.android.launcher", "com.android.launcher3"
+        "com.huawei.android.launcher", "com.android.launcher3",
+        "com.huawei.hmos.files", "com.huawei.filemanager", "com.huawei.hidisk"
     )
 
     private val ownPackages = listOf("com.npcd3x.opendroid", "com.opendroid.aiagent", "com.opendroid.ai")
