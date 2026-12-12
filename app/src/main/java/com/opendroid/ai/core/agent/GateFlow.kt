@@ -78,12 +78,12 @@ internal fun isInvisibleFormatChar(ch: Char): Boolean {
  */
 internal fun confirmValue(value: String): String {
     val shown = value.take(CONFIRM_VALUE_CAP)
-    val cleaned = shown.replace("\r\n", "⏎").replace('\n', '⏎').replace('\r', '⏎')
+    val cleaned = visibleText(shown).replace("\r\n", "\u23CE").replace('\n', '\u23CE').replace('\r', '\u23CE')
     val hidden = value.length - shown.length
     return when {
         hidden <= 0 -> cleaned
-        hidden == 1 -> "$cleaned … [1 more character not shown]"
-        else -> "$cleaned … [$hidden more characters not shown]"
+        hidden == 1 -> "$cleaned \u2026 [1 more character not shown]"
+        else -> "$cleaned \u2026 [$hidden more characters not shown]"
     }
 }
 

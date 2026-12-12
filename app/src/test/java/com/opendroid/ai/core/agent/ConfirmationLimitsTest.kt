@@ -51,19 +51,19 @@ class ConfirmationLimitsTest {
     // ---- bidi and zero-width characters are shown as markers ----
 
     @Test fun `bidi controls become visible markers`() {
-        assertEquals("a[U+202E]b[U+202C]c", visibleText("a‮b‬c"))
-        assertEquals("[U+2066]x[U+2069]", visibleText("⁦x⁩"))
-        assertEquals("[U+200E][U+200F][U+061C]", visibleText("‎‏؜"))
+        assertEquals("a[U+202E]b[U+202C]c", visibleText("a\u202Eb\u202Cc"))
+        assertEquals("[U+2066]x[U+2069]", visibleText("\u2066x\u2069"))
+        assertEquals("[U+200E][U+200F][U+061C]", visibleText("\u200E\u200F\u061C"))
     }
 
     @Test fun `zero-width characters become visible markers`() {
-        assertEquals("pay[U+200B]ment", visibleText("pay​ment"))
-        assertEquals("[U+200C][U+200D][U+2060][U+FEFF]", visibleText("‌‍⁠﻿"))
-        assertEquals("[U+00AD]", visibleText("­"))
+        assertEquals("pay[U+200B]ment", visibleText("pay\u200Bment"))
+        assertEquals("[U+200C][U+200D][U+2060][U+FEFF]", visibleText("\u200C\u200D\u2060\uFEFF"))
+        assertEquals("[U+00AD]", visibleText("\u00AD"))
     }
 
     @Test fun `ordinary text and other unicode pass through unchanged`() {
-        val text = "Hello, world! café 你好 😀 …"
+        val text = "Hello, world! caf\u00E9 \u4F60\u597D \uD83D\uDE00 \u2026"
         assertEquals(text, visibleText(text))
     }
 
@@ -71,15 +71,15 @@ class ConfirmationLimitsTest {
         val card = confirmationQuestion(
             "Type it",
             "TYPE_TEXT",
-            mapOf("content" to "send ‮gpj.exe")
+            mapOf("content" to "send \u202Egpj.exe")
         )
 
         assertTrue(card.contains("content=send [U+202E]gpj.exe"))
-        assertFalse(card.contains('‮'))
+        assertFalse(card.contains('\u202E'))
     }
 
     @Test fun `markers apply to the description and parameter names too`() {
-        val card = confirmationQuestion("Do​ it", "TYPE_TEXT", mapOf("na‮me" to "v"))
+        val card = confirmationQuestion("Do\u200B it", "TYPE_TEXT", mapOf("na\u202Eme" to "v"))
 
         assertTrue(card.contains("Do[U+200B] it"))
         assertTrue(card.contains("na[U+202E]me=v"))
