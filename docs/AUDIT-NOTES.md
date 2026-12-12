@@ -256,6 +256,14 @@ Numbers are GitHub numbers. Nothing below has been run on a phone. CI (unit test
 - **Decision for you:** `website/about.html` and `website/contributor.html` still link to `JMAN730/opendroid` (GitHub, releases, GitHub Pages) and a Product Hunt badge. They are the upstream project's links, not package strings; left untouched.
 - `docs/INSTALL-CHECKLIST.md` now says Android 11 or newer is needed (the gate minimum).
 
+## Never-list: file managers (build/never-list-files, 2026-12-12)
+
+- **Already on the list before this change:** `com.google.android.documentsui` (the Android file picker, asked for by the owner), `com.android.documentsui`, `com.huawei.android.launcher`, `com.android.launcher3`. Nothing was needed for those.
+- **Added (3, list now 50):** `com.huawei.hmos.files` (HarmonyOS Files, name given by the owner, plausible but not confirmed on a device), `com.huawei.filemanager` (older Huawei file manager, name given by the owner, **unsure** it is still used), `com.huawei.hidisk` (the Files app on EMUI, **fairly sure**). An extra name on a never-list is harmless.
+- **Unsure / not added:** the HarmonyOS launcher package (could be `com.huawei.android.launcher` as already listed, or a newer HarmonyOS name I do not know), Huawei Settings and Phone Manager (`com.huawei.systemmanager`), Files by Google (`com.google.android.apps.nbu.files`), the Downloads UI (`com.android.providers.downloads.ui`). Add them if they exist on the owner's phone: check with Settings > Apps, or `adb shell pm list packages | grep -i huawei`.
+- **Tests changed on purpose:** `AppPolicyTest` (the three names added to the expected system-screen list, so "never-list holds nothing else" still checks the exact set) and `SecuritySurfaceTripwireTest` (size 47 to 50, SHA-256 of the sorted list `6e06e0b9...` to `84a74087...`). The hash method was first run on the old list and reproduced the old value.
+- **NOT verified:** the package names on a real Huawei phone; that the agent is stopped when those apps are in front (covered by the generic never-list test, not run on a phone).
+
 ## Final tightening (build/final-tightening, 2026-12-12)
 
 - **Long values are refused, not cut off.** If any value of a step is longer than 500 characters, the step is refused before the "Allow this step?" card, with "The value of "<name>" is too long for me to show you in full, so I won't do it." (a hard stop, like other refusals). The cut-off view in `confirmValue` stays only as a second line of defence. This also means a TYPE_TEXT or AGENT_FOLDER_CREATE text over 500 characters cannot be done at all; the 64 KB file limit still applies to shorter ones. Tested for TYPE_TEXT and AGENT_FOLDER_CREATE (`ConfirmationLimitsTest`); the call in `AgentLoop` is pinned by a source tripwire, not by running `AgentLoop`.
