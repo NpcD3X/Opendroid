@@ -39,7 +39,7 @@ The fixed provider slugs (`inceptron/fp4`, `baseten/fp8`) in `app/src/main/java/
 | `androidx.activity:activity-compose:1.13.0` (205) | `app/src/main/java/com/opendroid/ai/MainActivity.kt:6-7` (`ComponentActivity`, `setContent`). |
 | `androidx.compose:compose-bom:2026.06.01` (208) | Version alignment only; source imports below. |
 | `androidx.compose.ui:ui` (209) | `app/src/main/java/com/opendroid/ai/MainActivity.kt:8`. |
-| `androidx.compose.ui:ui-graphics` (210) | `app/src/main/java/com/opendroid/ai/ui/theme/Color.kt:1` (representative). |
+| `androidx.compose.ui:ui-graphics` (210) | `app/src/main/java/com/opendroid/ai/ui/theme/Color.kt:8` (representative). |
 | `androidx.compose.ui:ui-tooling-preview` (211) | No direct import found; preview tooling. |
 | `androidx.compose.material3:material3` (212) | `app/src/main/java/com/opendroid/ai/MainActivity.kt:9`; `ui/screens/SettingsScreen.kt:23-27`. |
 | `androidx.compose.material:material-icons-extended` (213) | `app/src/main/java/com/opendroid/ai/ui/Navigation.kt:9-10`; `ui/screens/SettingsScreen.kt:19-22`. |
