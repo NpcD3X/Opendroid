@@ -1,5 +1,6 @@
 package com.opendroid.ai.core.permissions
 
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -7,6 +8,12 @@ import org.junit.Test
 
 class PermissionModelTest {
     private val SDKS = listOf(26, 29, 30, 32, 33, 35)
+    private val NOTIFICATIONS = "android.permission.POST_NOTIFICATIONS"
+
+    // The summary text only counts strings, so its branches are exercised with a
+    // synthetic 13-permission batch (the size the old screen had) to keep the
+    // declined/blocked/granted combinations covered now that the real list is short.
+    private val BATCH = (1..13).map { "test.permission.P$it" }
 
     private fun snapshot(
         sdkInt: Int = 35,
@@ -27,112 +34,68 @@ class PermissionModelTest {
     )
 
     @Test
-    fun `visible cards below API 33 omit notifications and preserve consent order`() {
-        val expected = listOf(
-            PermissionCardId.MICROPHONE,
-            PermissionCardId.LOCATION,
-            PermissionCardId.SMS_TELEPHONY,
-            PermissionCardId.CONTACTS_CALENDAR,
-            PermissionCardId.CAMERA,
-            PermissionCardId.STORAGE,
-            PermissionCardId.WRITE_SETTINGS,
-            PermissionCardId.ACCESSIBILITY,
+    fun `the screen lists only notifications and accessibility`() {
+        assertEquals(
+            listOf(PermissionCardId.NOTIFICATIONS, PermissionCardId.ACCESSIBILITY),
+            PermissionCardId.entries.toList(),
         )
-
-        listOf(26, 29, 30, 32).forEach { sdkInt ->
-            assertEquals("SDK $sdkInt", expected, visibleCards(sdkInt))
-        }
     }
 
     @Test
-    fun `visible cards at API 33 and above include all cards in consent order`() {
-        val expected = listOf(
-            PermissionCardId.MICROPHONE,
-            PermissionCardId.LOCATION,
-            PermissionCardId.SMS_TELEPHONY,
-            PermissionCardId.CONTACTS_CALENDAR,
-            PermissionCardId.CAMERA,
-            PermissionCardId.NOTIFICATIONS,
-            PermissionCardId.STORAGE,
-            PermissionCardId.WRITE_SETTINGS,
-            PermissionCardId.ACCESSIBILITY,
-        )
-
-        listOf(33, 35).forEach { sdkInt ->
-            assertEquals("SDK $sdkInt", expected, visibleCards(sdkInt))
-        }
-    }
-
-    @Test
-    fun `microphone permission set is exact across the SDK matrix`() {
+    fun `every runtime permission on a card is declared in the manifest`() {
+        val manifest = manifestText()
         SDKS.forEach { sdkInt ->
-            assertEquals(
-                "SDK $sdkInt",
-                listOf("android.permission.RECORD_AUDIO"),
-                runtimePermissions(PermissionCardId.MICROPHONE, sdkInt),
-            )
+            allRuntimePermissions(sdkInt).forEach { permission ->
+                assertTrue(
+                    "$permission is requested on screen but not declared in the manifest",
+                    "android:name=\"$permission\"" in manifest,
+                )
+            }
         }
     }
 
     @Test
-    fun `location permission set includes fine then coarse across the SDK matrix`() {
-        val expected = listOf(
+    fun `permissions of removed cards are neither declared nor requested`() {
+        val removed = listOf(
+            "android.permission.RECORD_AUDIO",
             "android.permission.ACCESS_FINE_LOCATION",
             "android.permission.ACCESS_COARSE_LOCATION",
-        )
-
-        SDKS.forEach { sdkInt ->
-            assertEquals(
-                "SDK $sdkInt",
-                expected,
-                runtimePermissions(PermissionCardId.LOCATION, sdkInt),
-            )
-        }
-    }
-
-    @Test
-    fun `SMS and telephony permission set includes every used permission in order`() {
-        val expected = listOf(
             "android.permission.SEND_SMS",
             "android.permission.CALL_PHONE",
             "android.permission.READ_SMS",
             "android.permission.RECEIVE_SMS",
             "android.permission.READ_PHONE_STATE",
-        )
-
-        SDKS.forEach { sdkInt ->
-            assertEquals(
-                "SDK $sdkInt",
-                expected,
-                runtimePermissions(PermissionCardId.SMS_TELEPHONY, sdkInt),
-            )
-        }
-    }
-
-    @Test
-    fun `contacts and calendar permission set includes contact write but not calendar write`() {
-        val expected = listOf(
             "android.permission.READ_CONTACTS",
             "android.permission.WRITE_CONTACTS",
             "android.permission.READ_CALENDAR",
+            "android.permission.CAMERA",
+            "android.permission.READ_EXTERNAL_STORAGE",
+            "android.permission.WRITE_EXTERNAL_STORAGE",
+            "android.permission.WRITE_SETTINGS",
         )
-
-        SDKS.forEach { sdkInt ->
-            assertEquals(
-                "SDK $sdkInt",
-                expected,
-                runtimePermissions(PermissionCardId.CONTACTS_CALENDAR, sdkInt),
-            )
+        val manifest = manifestText()
+        removed.forEach { permission ->
+            assertFalse("$permission must not be declared", "android:name=\"$permission\"" in manifest)
+            SDKS.forEach { sdkInt ->
+                assertFalse("$permission SDK $sdkInt", permission in allRuntimePermissions(sdkInt))
+            }
         }
     }
 
     @Test
-    fun `camera permission set is exact across the SDK matrix`() {
-        SDKS.forEach { sdkInt ->
+    fun `visible cards below API 33 omit notifications`() {
+        listOf(26, 29, 30, 32).forEach { sdkInt ->
+            assertEquals("SDK $sdkInt", listOf(PermissionCardId.ACCESSIBILITY), visibleCards(sdkInt))
+        }
+    }
+
+    @Test
+    fun `visible cards at API 33 and above include both cards in order`() {
+        listOf(33, 35).forEach { sdkInt ->
             assertEquals(
                 "SDK $sdkInt",
-                listOf("android.permission.CAMERA"),
-                runtimePermissions(PermissionCardId.CAMERA, sdkInt),
+                listOf(PermissionCardId.NOTIFICATIONS, PermissionCardId.ACCESSIBILITY),
+                visibleCards(sdkInt),
             )
         }
     }
@@ -148,41 +111,15 @@ class PermissionModelTest {
         listOf(33, 35).forEach { sdkInt ->
             assertEquals(
                 "SDK $sdkInt",
-                listOf("android.permission.POST_NOTIFICATIONS"),
+                listOf(NOTIFICATIONS),
                 runtimePermissions(PermissionCardId.NOTIFICATIONS, sdkInt),
             )
         }
     }
 
     @Test
-    fun `storage route changes exactly at API 30`() {
-        val legacyStorage = listOf(
-            "android.permission.READ_EXTERNAL_STORAGE",
-            "android.permission.WRITE_EXTERNAL_STORAGE",
-        )
-
-        listOf(26, 29).forEach { sdkInt ->
-            assertEquals(
-                "SDK $sdkInt",
-                legacyStorage,
-                runtimePermissions(PermissionCardId.STORAGE, sdkInt),
-            )
-        }
-        listOf(30, 32, 33, 35).forEach { sdkInt ->
-            assertTrue(
-                "SDK $sdkInt",
-                runtimePermissions(PermissionCardId.STORAGE, sdkInt).isEmpty(),
-            )
-        }
-    }
-
-    @Test
-    fun `write settings and accessibility always use explicit settings routes`() {
+    fun `accessibility always uses an explicit settings route`() {
         SDKS.forEach { sdkInt ->
-            assertTrue(
-                "write settings SDK $sdkInt",
-                runtimePermissions(PermissionCardId.WRITE_SETTINGS, sdkInt).isEmpty(),
-            )
             assertTrue(
                 "accessibility SDK $sdkInt",
                 runtimePermissions(PermissionCardId.ACCESSIBILITY, sdkInt).isEmpty(),
@@ -193,23 +130,11 @@ class PermissionModelTest {
     @Test
     fun `empty runtime set on a visible card identifies only an intent route`() {
         SDKS.forEach { sdkInt ->
-            val expected = if (sdkInt < 30) {
-                listOf(
-                    PermissionCardId.WRITE_SETTINGS,
-                    PermissionCardId.ACCESSIBILITY,
-                )
-            } else {
-                listOf(
-                    PermissionCardId.STORAGE,
-                    PermissionCardId.WRITE_SETTINGS,
-                    PermissionCardId.ACCESSIBILITY,
-                )
-            }
             val actual = visibleCards(sdkInt).filter { card ->
                 runtimePermissions(card, sdkInt).isEmpty()
             }
 
-            assertEquals("SDK $sdkInt", expected, actual)
+            assertEquals("SDK $sdkInt", listOf(PermissionCardId.ACCESSIBILITY), actual)
         }
     }
 
@@ -224,72 +149,21 @@ class PermissionModelTest {
     }
 
     @Test
-    fun `fresh API 26 request plan includes legacy storage last`() {
-        assertEquals(
-            listOf(
-                "android.permission.RECORD_AUDIO",
-                "android.permission.ACCESS_FINE_LOCATION",
-                "android.permission.ACCESS_COARSE_LOCATION",
-                "android.permission.SEND_SMS",
-                "android.permission.CALL_PHONE",
-                "android.permission.READ_SMS",
-                "android.permission.RECEIVE_SMS",
-                "android.permission.READ_PHONE_STATE",
-                "android.permission.READ_CONTACTS",
-                "android.permission.WRITE_CONTACTS",
-                "android.permission.READ_CALENDAR",
-                "android.permission.CAMERA",
-                "android.permission.READ_EXTERNAL_STORAGE",
-                "android.permission.WRITE_EXTERNAL_STORAGE",
-            ),
-            requestPlan(emptySet(), 26),
-        )
+    fun `fresh request plan is empty below API 33 and only notifications above`() {
+        listOf(26, 29, 30, 32).forEach { sdkInt ->
+            assertTrue("SDK $sdkInt", requestPlan(emptySet(), sdkInt).isEmpty())
+        }
+        listOf(33, 35).forEach { sdkInt ->
+            assertEquals("SDK $sdkInt", listOf(NOTIFICATIONS), requestPlan(emptySet(), sdkInt))
+        }
     }
 
     @Test
-    fun `fresh API 35 request plan matches the specified batch order`() {
+    fun `granted permission is subtracted from the request plan`() {
+        assertTrue(requestPlan(setOf(NOTIFICATIONS), 35).isEmpty())
         assertEquals(
-            listOf(
-                "android.permission.RECORD_AUDIO",
-                "android.permission.ACCESS_FINE_LOCATION",
-                "android.permission.ACCESS_COARSE_LOCATION",
-                "android.permission.SEND_SMS",
-                "android.permission.CALL_PHONE",
-                "android.permission.READ_SMS",
-                "android.permission.RECEIVE_SMS",
-                "android.permission.READ_PHONE_STATE",
-                "android.permission.READ_CONTACTS",
-                "android.permission.WRITE_CONTACTS",
-                "android.permission.READ_CALENDAR",
-                "android.permission.CAMERA",
-                "android.permission.POST_NOTIFICATIONS",
-            ),
-            requestPlan(emptySet(), 35),
-        )
-    }
-
-    @Test
-    fun `partial grants are subtracted without disturbing request order`() {
-        val granted = setOf(
-            "android.permission.RECORD_AUDIO",
-            "android.permission.ACCESS_COARSE_LOCATION",
-            "android.permission.CALL_PHONE",
-            "android.permission.READ_CONTACTS",
-            "android.permission.POST_NOTIFICATIONS",
-        )
-
-        assertEquals(
-            listOf(
-                "android.permission.ACCESS_FINE_LOCATION",
-                "android.permission.SEND_SMS",
-                "android.permission.READ_SMS",
-                "android.permission.RECEIVE_SMS",
-                "android.permission.READ_PHONE_STATE",
-                "android.permission.WRITE_CONTACTS",
-                "android.permission.READ_CALENDAR",
-                "android.permission.CAMERA",
-            ),
-            requestPlan(granted, 35),
+            listOf(NOTIFICATIONS),
+            requestPlan(setOf("android.permission.CAMERA"), 35),
         )
     }
 
@@ -319,8 +193,6 @@ class PermissionModelTest {
         listOf(30, 32, 33, 35).forEach { sdkInt ->
             val plan = requestPlan(emptySet(), sdkInt)
 
-            assertTrue(runtimePermissions(PermissionCardId.STORAGE, sdkInt).isEmpty())
-            assertTrue(runtimePermissions(PermissionCardId.WRITE_SETTINGS, sdkInt).isEmpty())
             assertTrue(runtimePermissions(PermissionCardId.ACCESSIBILITY, sdkInt).isEmpty())
             assertFalse("SDK $sdkInt has no all-files pseudo-permission", "android.permission.MANAGE_EXTERNAL_STORAGE" in plan)
             assertFalse("SDK $sdkInt has no write-settings pseudo-permission", "android.permission.WRITE_SETTINGS" in plan)
@@ -329,33 +201,23 @@ class PermissionModelTest {
     }
 
     @Test
-    fun `single-card plan requests only missing SMS and telephony permissions`() {
+    fun `single-card plan requests only a missing notifications permission`() {
         assertEquals(
-            listOf(
-                "android.permission.CALL_PHONE",
-                "android.permission.READ_SMS",
-                "android.permission.RECEIVE_SMS",
-                "android.permission.READ_PHONE_STATE",
-            ),
-            requestPlan(
-                granted = setOf("android.permission.SEND_SMS"),
-                sdkInt = 35,
-                card = PermissionCardId.SMS_TELEPHONY,
-            ),
+            listOf(NOTIFICATIONS),
+            requestPlan(granted = emptySet(), sdkInt = 35, card = PermissionCardId.NOTIFICATIONS),
         )
+        assertTrue(
+            requestPlan(
+                granted = setOf(NOTIFICATIONS),
+                sdkInt = 35,
+                card = PermissionCardId.NOTIFICATIONS,
+            ).isEmpty(),
+        )
+        assertTrue(requestPlan(emptySet(), 32, PermissionCardId.NOTIFICATIONS).isEmpty())
     }
 
     @Test
-    fun `single-card plan is empty for held and manual cards`() {
-        assertTrue(
-            requestPlan(
-                granted = setOf("android.permission.CAMERA"),
-                sdkInt = 35,
-                card = PermissionCardId.CAMERA,
-            ).isEmpty(),
-        )
-        assertTrue(requestPlan(emptySet(), 35, PermissionCardId.STORAGE).isEmpty())
-        assertTrue(requestPlan(emptySet(), 35, PermissionCardId.WRITE_SETTINGS).isEmpty())
+    fun `single-card plan is empty for the manual card`() {
         assertTrue(requestPlan(emptySet(), 35, PermissionCardId.ACCESSIBILITY).isEmpty())
     }
 
@@ -376,108 +238,32 @@ class PermissionModelTest {
     }
 
     @Test
-    fun `runtime card status distinguishes missing partial and granted`() {
+    fun `runtime card status distinguishes missing and granted`() {
         assertEquals(
             CardStatus.MISSING,
-            cardStatus(PermissionCardId.LOCATION, emptySet(), 35, manualHeld = true),
-        )
-        assertEquals(
-            CardStatus.PARTIAL,
-            cardStatus(
-                PermissionCardId.LOCATION,
-                setOf("android.permission.ACCESS_FINE_LOCATION"),
-                35,
-                manualHeld = false,
-            ),
+            cardStatus(PermissionCardId.NOTIFICATIONS, emptySet(), 35, manualHeld = true),
         )
         assertEquals(
             CardStatus.GRANTED,
-            cardStatus(
-                PermissionCardId.LOCATION,
-                setOf(
-                    "android.permission.ACCESS_FINE_LOCATION",
-                    "android.permission.ACCESS_COARSE_LOCATION",
-                ),
-                35,
-                manualHeld = false,
-            ),
-        )
-    }
-
-    @Test
-    fun `manual-held probe is ignored for runtime cards`() {
-        assertEquals(
-            CardStatus.MISSING,
-            cardStatus(PermissionCardId.CAMERA, emptySet(), 35, manualHeld = true),
-        )
-        assertEquals(
-            CardStatus.GRANTED,
-            cardStatus(
-                PermissionCardId.CAMERA,
-                setOf("android.permission.CAMERA"),
-                35,
-                manualHeld = false,
-            ),
-        )
-    }
-
-    @Test
-    fun `storage status follows the API 29 runtime and API 30 manual split`() {
-        assertEquals(
-            CardStatus.MISSING,
-            cardStatus(PermissionCardId.STORAGE, emptySet(), 29, manualHeld = true),
-        )
-        assertEquals(
-            CardStatus.PARTIAL,
-            cardStatus(
-                PermissionCardId.STORAGE,
-                setOf("android.permission.READ_EXTERNAL_STORAGE"),
-                29,
-                manualHeld = false,
-            ),
-        )
-        assertEquals(
-            CardStatus.GRANTED,
-            cardStatus(
-                PermissionCardId.STORAGE,
-                setOf(
-                    "android.permission.READ_EXTERNAL_STORAGE",
-                    "android.permission.WRITE_EXTERNAL_STORAGE",
-                ),
-                29,
-                manualHeld = false,
-            ),
-        )
-        assertEquals(
-            CardStatus.MANUAL_PENDING,
-            cardStatus(PermissionCardId.STORAGE, emptySet(), 30, manualHeld = false),
-        )
-        assertEquals(
-            CardStatus.MANUAL_GRANTED,
-            cardStatus(PermissionCardId.STORAGE, emptySet(), 30, manualHeld = true),
+            cardStatus(PermissionCardId.NOTIFICATIONS, setOf(NOTIFICATIONS), 35, manualHeld = false),
         )
     }
 
     @Test
     fun `manual card status has no partial branch`() {
-        listOf(
-            PermissionCardId.WRITE_SETTINGS,
-            PermissionCardId.ACCESSIBILITY,
-        ).forEach { card ->
-            assertEquals(
-                CardStatus.MANUAL_PENDING,
-                cardStatus(
-                    card,
-                    setOf("android.permission.CAMERA"),
-                    35,
-                    manualHeld = false,
-                ),
-            )
-            assertEquals(
-                CardStatus.MANUAL_GRANTED,
-                cardStatus(card, emptySet(), 35, manualHeld = true),
-            )
-        }
+        assertEquals(
+            CardStatus.MANUAL_PENDING,
+            cardStatus(
+                PermissionCardId.ACCESSIBILITY,
+                setOf(NOTIFICATIONS),
+                35,
+                manualHeld = false,
+            ),
+        )
+        assertEquals(
+            CardStatus.MANUAL_GRANTED,
+            cardStatus(PermissionCardId.ACCESSIBILITY, emptySet(), 35, manualHeld = true),
+        )
     }
 
     @Test
@@ -517,7 +303,7 @@ class PermissionModelTest {
             grantAllButton(snapshot),
         )
         assertEquals(
-            "13 runtime permissions still needed. Android asks for them in one dialog.",
+            "1 runtime permission still needed. Android asks for them in one dialog.",
             summaryLine(snapshot),
         )
     }
@@ -545,15 +331,13 @@ class PermissionModelTest {
     }
 
     @Test
-    fun `returned batch with askable gaps offers grant remaining`() {
+    fun `returned batch with an askable gap offers grant remaining`() {
         val permissions = allRuntimePermissions(35)
-        val granted = permissions.take(8).toSet()
-        val missing = permissions.drop(8)
         val presentation = grantAllButton(
             snapshot(
-                granted = granted,
+                granted = emptySet(),
                 asked = permissions.toSet(),
-                rationale = missing.associateWith { true },
+                rationale = permissions.associateWith { true },
                 grantAll = GrantAllState.Returned(permissions.toSet()),
             ),
         )
@@ -583,7 +367,7 @@ class PermissionModelTest {
 
     @Test
     fun `returned summary reports a completely granted batch`() {
-        val permissions = allRuntimePermissions(35).toSet()
+        val permissions = BATCH.toSet()
 
         assertEquals(
             "All 13 permissions granted.",
@@ -598,19 +382,34 @@ class PermissionModelTest {
     }
 
     @Test
+    fun `returned summary uses the singular for one granted permission`() {
+        val permissions = allRuntimePermissions(35).toSet()
+
+        assertEquals(
+            "All 1 permission granted.",
+            summaryLine(
+                snapshot(
+                    granted = permissions,
+                    asked = permissions,
+                    grantAll = GrantAllState.Returned(permissions),
+                ),
+            ),
+        )
+    }
+
+    @Test
     fun `returned summary reports ordinary declines without claiming blocks`() {
-        val permissions = allRuntimePermissions(35)
-        val granted = permissions.take(8).toSet()
-        val declined = permissions.drop(8)
+        val granted = BATCH.take(8).toSet()
+        val declined = BATCH.drop(8)
 
         assertEquals(
             "8 of 13 granted. 5 declined → tap Grant on a card to ask again.",
             summaryLine(
                 snapshot(
                     granted = granted,
-                    asked = permissions.toSet(),
+                    asked = BATCH.toSet(),
                     rationale = declined.associateWith { true },
-                    grantAll = GrantAllState.Returned(permissions.toSet()),
+                    grantAll = GrantAllState.Returned(BATCH.toSet()),
                 ),
             ),
         )
@@ -618,12 +417,10 @@ class PermissionModelTest {
 
     @Test
     fun `returned summary reports a completely blocked batch`() {
-        val permissions = allRuntimePermissions(35)
-
         val snapshot = snapshot(
-            asked = permissions.toSet(),
-            rationale = permissions.associateWith { false },
-            grantAll = GrantAllState.Returned(permissions.toSet()),
+            asked = BATCH.toSet(),
+            rationale = BATCH.associateWith { false },
+            grantAll = GrantAllState.Returned(BATCH.toSet()),
         )
         assertEquals(
             "None granted. 13 blocked in system settings → use App info below.",
@@ -634,16 +431,15 @@ class PermissionModelTest {
 
     @Test
     fun `returned summary separates declined and blocked counts`() {
-        val permissions = allRuntimePermissions(35)
-        val granted = permissions.take(8).toSet()
-        val declined = permissions[8]
-        val blocked = permissions.drop(9)
+        val granted = BATCH.take(8).toSet()
+        val declined = BATCH[8]
+        val blocked = BATCH.drop(9)
 
         val snapshot = snapshot(
             granted = granted,
-            asked = permissions.toSet(),
+            asked = BATCH.toSet(),
             rationale = mapOf(declined to true) + blocked.associateWith { false },
-            grantAll = GrantAllState.Returned(permissions.toSet()),
+            grantAll = GrantAllState.Returned(BATCH.toSet()),
         )
         assertEquals(
             "8 of 13 granted. 1 declined, 4 blocked → use App info below.",
@@ -654,15 +450,14 @@ class PermissionModelTest {
 
     @Test
     fun `summary counts recompute from live facts after an App Info return`() {
-        val permissions = allRuntimePermissions(35)
-        val firstEight = permissions.take(8).toSet()
-        val declined = permissions[8]
-        val blocked = permissions.drop(9)
+        val firstEight = BATCH.take(8).toSet()
+        val declined = BATCH[8]
+        val blocked = BATCH.drop(9)
         val base = snapshot(
             granted = firstEight,
-            asked = permissions.toSet(),
+            asked = BATCH.toSet(),
             rationale = mapOf(declined to true) + blocked.associateWith { false },
-            grantAll = GrantAllState.Returned(permissions.toSet()),
+            grantAll = GrantAllState.Returned(BATCH.toSet()),
         )
 
         assertEquals(
@@ -672,119 +467,96 @@ class PermissionModelTest {
     }
 
     @Test
-    fun `runtime card presentation covers granted partial and ordinary decline`() {
-        val allSms = runtimePermissions(PermissionCardId.SMS_TELEPHONY, 35)
-        val grantedSms = snapshot(granted = allSms.toSet())
-        assertEquals("Granted", cardButtonLabel(PermissionCardId.SMS_TELEPHONY, grantedSms))
-        assertEquals("Granted.", cardStatusLine(PermissionCardId.SMS_TELEPHONY, grantedSms))
-        assertFalse(cardActionEnabled(PermissionCardId.SMS_TELEPHONY, grantedSms))
+    fun `runtime card presentation covers granted and ordinary decline`() {
+        val granted = snapshot(granted = setOf(NOTIFICATIONS))
+        assertEquals("Granted", cardButtonLabel(PermissionCardId.NOTIFICATIONS, granted))
+        assertEquals("Granted.", cardStatusLine(PermissionCardId.NOTIFICATIONS, granted))
+        assertFalse(cardActionEnabled(PermissionCardId.NOTIFICATIONS, granted))
 
-        val partialSms = snapshot(granted = setOf("android.permission.SEND_SMS"))
-        assertEquals("Grant rest", cardButtonLabel(PermissionCardId.SMS_TELEPHONY, partialSms))
-        assertEquals("1 of 5 granted.", cardStatusLine(PermissionCardId.SMS_TELEPHONY, partialSms))
-        assertTrue(cardActionEnabled(PermissionCardId.SMS_TELEPHONY, partialSms))
-
-        val deniedCamera = snapshot(
-            asked = setOf("android.permission.CAMERA"),
-            rationale = mapOf("android.permission.CAMERA" to true),
+        val denied = snapshot(
+            asked = setOf(NOTIFICATIONS),
+            rationale = mapOf(NOTIFICATIONS to true),
         )
-        assertEquals("Grant", cardButtonLabel(PermissionCardId.CAMERA, deniedCamera))
+        assertEquals("Grant", cardButtonLabel(PermissionCardId.NOTIFICATIONS, denied))
         assertEquals(
             "Declined. Tap Grant to ask again.",
-            cardStatusLine(PermissionCardId.CAMERA, deniedCamera),
+            cardStatusLine(PermissionCardId.NOTIFICATIONS, denied),
         )
+        assertTrue(cardActionEnabled(PermissionCardId.NOTIFICATIONS, denied))
     }
 
     @Test
     fun `predicted block remains a neutral retry before App Info is earned`() {
         val predicted = snapshot(
-            asked = setOf("android.permission.CAMERA"),
-            rationale = mapOf("android.permission.CAMERA" to false),
+            asked = setOf(NOTIFICATIONS),
+            rationale = mapOf(NOTIFICATIONS to false),
         )
 
-        assertEquals("Grant", cardButtonLabel(PermissionCardId.CAMERA, predicted))
-        assertEquals("Blocked in system settings.", cardStatusLine(PermissionCardId.CAMERA, predicted))
-        assertFalse(cardStatusHasError(PermissionCardId.CAMERA, predicted))
+        assertEquals("Grant", cardButtonLabel(PermissionCardId.NOTIFICATIONS, predicted))
+        assertEquals("Blocked in system settings.", cardStatusLine(PermissionCardId.NOTIFICATIONS, predicted))
+        assertFalse(cardStatusHasError(PermissionCardId.NOTIFICATIONS, predicted))
     }
 
     @Test
     fun `observed blocked card presents an explicit App Info fallback`() {
         val observed = snapshot(
-            asked = setOf("android.permission.CAMERA"),
-            rationale = mapOf("android.permission.CAMERA" to false),
-            appInfoOffered = setOf(PermissionCardId.CAMERA),
+            asked = setOf(NOTIFICATIONS),
+            rationale = mapOf(NOTIFICATIONS to false),
+            appInfoOffered = setOf(PermissionCardId.NOTIFICATIONS),
         )
 
-        assertEquals("App info", cardButtonLabel(PermissionCardId.CAMERA, observed))
+        assertEquals("App info", cardButtonLabel(PermissionCardId.NOTIFICATIONS, observed))
         assertEquals(
-            "Android won't ask again. Open app settings, then Permissions → Camera.",
-            cardStatusLine(PermissionCardId.CAMERA, observed),
+            "Android won't ask again. Open app settings, then Permissions → Notifications.",
+            cardStatusLine(PermissionCardId.NOTIFICATIONS, observed),
         )
-        assertTrue(cardActionEnabled(PermissionCardId.CAMERA, observed))
-        assertTrue(cardStatusHasError(PermissionCardId.CAMERA, observed))
+        assertTrue(cardActionEnabled(PermissionCardId.NOTIFICATIONS, observed))
+        assertTrue(cardStatusHasError(PermissionCardId.NOTIFICATIONS, observed))
     }
 
     @Test
     fun `manual card presentation requires an explicit settings trip and disables held actions`() {
         val pending = snapshot()
-        assertEquals("Open Settings", cardButtonLabel(PermissionCardId.WRITE_SETTINGS, pending))
+        assertEquals("Open Settings", cardButtonLabel(PermissionCardId.ACCESSIBILITY, pending))
         assertEquals(
             "Android requires this to be switched on in Settings.",
-            cardStatusLine(PermissionCardId.WRITE_SETTINGS, pending),
+            cardStatusLine(PermissionCardId.ACCESSIBILITY, pending),
         )
-        assertTrue(cardActionEnabled(PermissionCardId.WRITE_SETTINGS, pending))
+        assertTrue(cardActionEnabled(PermissionCardId.ACCESSIBILITY, pending))
 
-        val held = snapshot(manualHeld = setOf(PermissionCardId.WRITE_SETTINGS))
-        assertEquals("Enabled", cardButtonLabel(PermissionCardId.WRITE_SETTINGS, held))
+        val held = snapshot(manualHeld = setOf(PermissionCardId.ACCESSIBILITY))
+        assertEquals("Enabled", cardButtonLabel(PermissionCardId.ACCESSIBILITY, held))
         assertEquals(
             "Enabled in system Settings.",
-            cardStatusLine(PermissionCardId.WRITE_SETTINGS, held),
+            cardStatusLine(PermissionCardId.ACCESSIBILITY, held),
         )
-        assertFalse(cardActionEnabled(PermissionCardId.WRITE_SETTINGS, held))
+        assertFalse(cardActionEnabled(PermissionCardId.ACCESSIBILITY, held))
     }
 
     @Test
-    fun `storage card presentation on sdk 30+ allows folder selection and reflects workspace status`() {
-        val pending = snapshot(sdkInt = 35, manualHeld = emptySet())
-        assertEquals("Choose folder", cardButtonLabel(PermissionCardId.STORAGE, pending))
-        assertEquals(
-            "App workspace active. Tap to select a custom folder.",
-            cardStatusLine(PermissionCardId.STORAGE, pending),
-        )
-        assertTrue(cardActionEnabled(PermissionCardId.STORAGE, pending))
-
-        val held = snapshot(sdkInt = 35, manualHeld = setOf(PermissionCardId.STORAGE))
-        assertEquals("Change folder", cardButtonLabel(PermissionCardId.STORAGE, held))
-        assertEquals(
-            "Custom folder active.",
-            cardStatusLine(PermissionCardId.STORAGE, held),
-        )
-        assertTrue(cardActionEnabled(PermissionCardId.STORAGE, held))
-    }
-
-    @Test
-    fun `all-visible-requirements derivation includes manual cards`() {
+    fun `all-visible-requirements derivation includes the manual card`() {
         val runtimeGranted = allRuntimePermissions(35).toSet()
 
-        assertFalse(
-            allVisibleRequirementsHeld(
-                snapshot(
-                    granted = runtimeGranted,
-                    manualHeld = setOf(PermissionCardId.STORAGE, PermissionCardId.WRITE_SETTINGS),
-                ),
-            ),
-        )
+        assertFalse(allVisibleRequirementsHeld(snapshot(granted = runtimeGranted)))
         assertTrue(
             allVisibleRequirementsHeld(
                 snapshot(
                     granted = runtimeGranted,
-                    manualHeld = setOf(
-                        PermissionCardId.STORAGE,
-                        PermissionCardId.WRITE_SETTINGS,
-                        PermissionCardId.ACCESSIBILITY,
-                    ),
+                    manualHeld = setOf(PermissionCardId.ACCESSIBILITY),
                 ),
             ),
         )
+        assertFalse(
+            allVisibleRequirementsHeld(
+                snapshot(manualHeld = setOf(PermissionCardId.ACCESSIBILITY)),
+            ),
+        )
+    }
+
+    private fun manifestText(): String {
+        val file = listOf("src/main/AndroidManifest.xml", "app/src/main/AndroidManifest.xml")
+            .map(::File)
+            .first { it.exists() }
+        return file.readText()
     }
 }

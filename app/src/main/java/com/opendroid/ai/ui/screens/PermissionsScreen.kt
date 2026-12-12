@@ -8,7 +8,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.os.Environment
 import android.provider.Settings
 import android.text.TextUtils
 import androidx.activity.ComponentActivity
@@ -73,7 +72,6 @@ import com.opendroid.ai.core.permissions.GrantAllState
 import com.opendroid.ai.core.permissions.PermissionAskedStore
 import com.opendroid.ai.core.permissions.PermissionCardId
 import com.opendroid.ai.core.permissions.PermissionsSnapshot
-import com.opendroid.ai.core.storage.StorageWorkspaceProvider
 import com.opendroid.ai.core.permissions.allRuntimePermissions
 import com.opendroid.ai.core.permissions.allVisibleRequirementsHeld
 import com.opendroid.ai.core.permissions.cardActionEnabled
@@ -193,20 +191,6 @@ fun PermissionsPanel(
         pendingRequest = null
     }
 
-    val folderPickerLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocumentTree(),
-    ) { uri ->
-        if (uri != null) {
-            StorageWorkspaceProvider.setCustomFolderUri(context, uri)
-            snapshot = readPermissionsSnapshot(
-                context = context,
-                sdkInt = sdkInt,
-                grantAll = snapshot.grantAll,
-                appInfoOffered = snapshot.appInfoOffered,
-            )
-        }
-    }
-
     fun launchRuntimePlan(
         plan: List<String>,
         isGrantAll: Boolean,
@@ -295,11 +279,7 @@ fun PermissionsPanel(
             )
         },
         onManualCard = { card ->
-            if (card == PermissionCardId.STORAGE && sdkInt >= 30) {
-                folderPickerLauncher.launch(null)
-            } else {
-                openManualSettings(context, sdkInt, card)
-            }
+            openManualSettings(context, card)
         },
         onAppInfo = { card -> openAppInfo(context, card) },
         onFinished = onFinished,
@@ -337,7 +317,7 @@ private fun PermissionsPanelContent(
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = "Configure permissions below to enable full autonomous features.",
+            text = "Only what the app really uses is listed here.",
             fontSize = 13.sp,
             color = TextSecondary,
         )
@@ -584,12 +564,6 @@ private fun readPermissionsSnapshot(
         }
     }
     val manualHeld = buildSet {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && StorageWorkspaceProvider.hasCustomFolder(context)) {
-            add(PermissionCardId.STORAGE)
-        }
-        if (Settings.System.canWrite(context)) {
-            add(PermissionCardId.WRITE_SETTINGS)
-        }
         if (isAccessibilityServiceEnabled(context)) {
             add(PermissionCardId.ACCESSIBILITY)
         }
@@ -632,36 +606,16 @@ private fun earnedAppInfoCards(
 
 private fun openManualSettings(
     context: Context,
-    sdkInt: Int,
     card: PermissionCardId,
 ) {
     when (card) {
-        PermissionCardId.STORAGE -> {
-            if (sdkInt < 30) return
-            try {
-                context.startActivity(
-                    Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    },
-                )
-            } catch (_: ActivityNotFoundException) {
-            }
-        }
-
-        PermissionCardId.WRITE_SETTINGS -> context.startActivity(
-            Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS).apply {
-                data = Uri.fromParts("package", context.packageName, null)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            },
-        )
-
         PermissionCardId.ACCESSIBILITY -> context.startActivity(
             Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             },
         )
 
-        else -> Unit
+        PermissionCardId.NOTIFICATIONS -> Unit
     }
 }
 
@@ -728,33 +682,14 @@ private fun isAccessibilityServiceEnabled(context: Context): Boolean {
 }
 
 private fun cardTitle(card: PermissionCardId): String = when (card) {
-    PermissionCardId.MICROPHONE -> "Microphone"
-    PermissionCardId.LOCATION -> "Location"
-    PermissionCardId.SMS_TELEPHONY -> "SMS & Telephony"
-    PermissionCardId.CONTACTS_CALENDAR -> "Contacts & Calendar"
-    PermissionCardId.CAMERA -> "Camera"
     PermissionCardId.NOTIFICATIONS -> "Notifications"
-    PermissionCardId.STORAGE -> "Storage / Workspace"
-    PermissionCardId.WRITE_SETTINGS -> "System Settings Control"
     PermissionCardId.ACCESSIBILITY -> "Accessibility Service"
 }
 
 private fun cardDescription(card: PermissionCardId): String = when (card) {
-    PermissionCardId.MICROPHONE -> "Needed for wake word and speech recognition."
-    PermissionCardId.LOCATION -> "Needed to fetch weather, directions, and maps."
-    PermissionCardId.SMS_TELEPHONY -> "Needed to read and send messages, and place calls."
-    PermissionCardId.CONTACTS_CALENDAR ->
-        "Needed to resolve recipient names and manage events."
-
-    PermissionCardId.CAMERA -> "Needed for image input and vision capabilities."
     PermissionCardId.NOTIFICATIONS ->
-        "Needed to post system notifications and service status."
-
-    PermissionCardId.STORAGE ->
-        "App workspace storage is ready. You can also choose a custom folder (e.g. Documents) for agent files."
-    PermissionCardId.WRITE_SETTINGS ->
-        "Needed to adjust brightness, volume, and other system settings."
+        "Needed to show the agent's status and stop button while it works."
 
     PermissionCardId.ACCESSIBILITY ->
-        "Enables full agent screen automation (clicks & inputs)."
+        "Lets the agent read the screen and tap or type in apps you have allowed."
 }
