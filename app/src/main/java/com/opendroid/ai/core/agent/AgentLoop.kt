@@ -1439,6 +1439,10 @@ class AgentLoop @Inject constructor(
         val canonical = actionDispatcher.canonicalActionName(step.action, params)
         if (canonical !in com.opendroid.ai.core.guard.CoreActions.HANDLERS) return null
         if (canonical in com.opendroid.ai.core.guard.CoreActions.NO_SCREEN_ACTIONS) return null
+        // A value too long to show in full is refused, never shown cut off.
+        tooLongToShow(params)?.let {
+            return ActionResult.Declined(com.opendroid.ai.core.guard.ActionGuard.STOP_PREFIX + it)
+        }
         val question = confirmationQuestion(step.description, canonical, params)
         val result = askForConfirmation(question) { message ->
             conversationRepository.insertMessage(

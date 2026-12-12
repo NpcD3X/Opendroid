@@ -49,3 +49,26 @@ internal class TimedGate(private val timeoutMs: Long) {
             ?: GateResult.Denied(AndroidBiometricGate.TIMEOUT_MESSAGE)
     }
 }
+
+/**
+ * Counts denials in a row that ended in the "try again" message, in memory only. From the
+ * [threshold]-th one on, the message also says that clearing the app's data resets the gate.
+ * Any other outcome (success, cancel, lock, timeout, ...) ends the row and resets the count.
+ */
+internal class TryAgainTracker(private val threshold: Int = 3) {
+    private var streak = 0
+
+    @Synchronized
+    fun record(result: GateResult): GateResult {
+        if (result is GateResult.Denied && result.message == AndroidBiometricGate.TRY_AGAIN_MESSAGE) {
+            streak++
+            return if (streak >= threshold) {
+                GateResult.Denied(AndroidBiometricGate.TRY_AGAIN_MESSAGE + AndroidBiometricGate.CLEAR_DATA_HINT)
+            } else {
+                result
+            }
+        }
+        streak = 0
+        return result
+    }
+}
