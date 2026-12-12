@@ -49,12 +49,15 @@ class AndroidBiometricGate @Inject constructor(
 ) : BiometricGate {
 
     private val serial = TimedGate(PROMPT_TIMEOUT_MS)
+    private val tryAgainTracker = TryAgainTracker()
     private val random = SecureRandom()
     private val prefs by lazy {
         context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
     }
 
-    override suspend fun authorize(reason: String): GateResult = serial.run {
+    override suspend fun authorize(reason: String): GateResult = tryAgainTracker.record(authorizeOnce(reason))
+
+    private suspend fun authorizeOnce(reason: String): GateResult = serial.run {
         if (Build.VERSION.SDK_INT < MIN_API) return@run GateResult.Denied(UNSUPPORTED_MESSAGE)
 
         availabilityProblem()?.let { return@run GateResult.Denied(it) }
@@ -277,6 +280,7 @@ class AndroidBiometricGate @Inject constructor(
             "The fingerprint sensor is unavailable right now, so I won't do this."
         const val TRY_AGAIN_MESSAGE =
             "The phone's secure storage had a temporary problem. Please try again in a moment."
+        const val CLEAR_DATA_HINT = " If it keeps happening, clearing this app's data resets it."
         const val TIMEOUT_MESSAGE = "The fingerprint check took too long, so I won't do this."
         const val CANCELLED_MESSAGE = "Cancelled, so I won't do this."
         const val LOCKED_OUT_MESSAGE = "Too many fingerprint attempts. Try again later."

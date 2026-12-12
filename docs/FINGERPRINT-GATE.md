@@ -39,7 +39,9 @@ damage. No PIN, pattern or password fallback.
     `UnrecoverableKeyException` (also as a wrapped cause), plus the policy case of a stored token
     without its key. Any other Keystore failure is a temporary denial: "The phone's secure storage
     had a temporary problem. Please try again in a moment." That message never tells the user to
-    clear data (`GateSupport.kt`).
+    clear data (`GateSupport.kt`). After **3 such denials in a row** the message also says "If it
+    keeps happening, clearing this app's data resets it." The count is in memory only and resets
+    on any other outcome (success, cancel, lock, timeout) and when the app restarts.
   - **Timeout:** calls run one at a time (`TimedGate`). A call that has not finished after 60
     seconds is cancelled (which closes its prompt) and denied, so a hung prompt cannot block
     later gated actions.
@@ -88,6 +90,8 @@ be added there and is refused without the gate.
 - `GateSupportTest`: only the two lock exceptions lock (also wrapped); everything else is "try
   again" and never mentions clearing data; a hung call is denied after the timeout, is cancelled
   and does not block the next call; calls never overlap.
+- `TryAgainTrackerTest`: the first two "try again" denials are unchanged, the third and later carry
+  the clear-data hint, a success or any other outcome resets the count, a new tracker starts at 0.
 - `GateActivityProviderTest`: attach/detach, and an old instance never clears a newer one.
 - `GateFlowTest`: single-flight (second start does nothing, stale release is harmless); the gate
   runs before the old task is cancelled.
@@ -155,6 +159,11 @@ be added there and is refused without the gate.
 11. While a task is running, start another and cancel its prompt: the first task keeps running.
     Tap Approve twice quickly on a proposed plan: only one prompt appears.
 12. Type a task and cancel the prompt: your text stays in the chat.
+13. Ask for a step whose text is longer than 500 characters (for example a long note to the agent
+    folder): the step must be refused with "too long for me to show you in full, so I won't do
+    it", and no card appears.
+14. A card for text with hidden direction or zero-width characters shows markers such as
+    `[U+202E]` instead of reordered or invisible text.
 
 ## Existing gaps noticed (not fixed here)
 
