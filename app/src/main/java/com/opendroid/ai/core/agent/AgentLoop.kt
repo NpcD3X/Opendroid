@@ -1527,23 +1527,10 @@ class AgentLoop @Inject constructor(
             // Step results are text read from the screen or a file, so a summary that repeats
             // them is badged "Page text" or "File text" and is fenced whenever it is shown to
             // the model again.
-            val stepSummaries = plan.steps
-                .filter { it.status == StepStatus.COMPLETED && !it.result.isNullOrBlank() }
-                .mapNotNull { step ->
-                    val result = step.result ?: return@mapNotNull null
-                    when {
-                        result.length > 5 && !result.startsWith("{") -> {
-                            if (step.action.equals(ExecutionHistoryPrivacy.FILE_TEXT_ACTION, ignoreCase = true)) {
-                                fromFile = true
-                            }
-                            result
-                        }
-                        else -> null
-                    }
-                }
-            if (stepSummaries.isNotEmpty()) {
-                fromPage = true
-                stepSummaries.joinToString(". ")
+            val reads = StepResultSummary.reads(plan.steps)
+            if (reads != null) {
+                if (reads.kind == StepResultSummary.Kind.FILE) fromFile = true else fromPage = true
+                reads.text
             } else {
                 humanizeGoalDone(plan.goal)
             }
