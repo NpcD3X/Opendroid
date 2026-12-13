@@ -103,10 +103,15 @@ class PhoneSafetySourceGuardTest {
         assertTrue(d.contains("GuardedAction(it, actionGuard)"))
     }
 
-    @Test fun `every action that touches an app is confirmed with the user before it runs`() {
+    @Test fun `every step is checked against the approved plan before it runs, and there is one dispatch`() {
         val loop = File(ai, "core/agent/AgentLoop.kt").readText()
-        val confirmCalls = Regex("confirmEveryAction\\(").findAll(loop).count()
-        // one definition + the primary dispatch + the fallback dispatch
-        assertEquals(3, confirmCalls)
+        val verifyAt = loop.indexOf("approvals.verify(planManager.currentPlan.value)")
+        val dispatches = Regex("actionSequenceExecutor\\.dispatch\\(").findAll(loop).toList()
+        // A typed per-step question no longer exists: the fingerprint on the plan is the approval.
+        assertTrue(!loop.contains("confirmEveryAction"))
+        assertTrue(verifyAt >= 0)
+        // Exactly one place runs a step (no fallback dispatch), and it comes after the check.
+        assertEquals(1, dispatches.size)
+        assertTrue(verifyAt < dispatches.single().range.first)
     }
 }

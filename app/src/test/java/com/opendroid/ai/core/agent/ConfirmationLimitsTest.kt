@@ -2,7 +2,6 @@ package com.opendroid.ai.core.agent
 
 import java.io.File
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -38,15 +37,28 @@ class ConfirmationLimitsTest {
         assertNotNull(tooLongToShow(mapOf("a" to "x", "b" to "y".repeat(501), "c" to "z")))
     }
 
-    @Test fun `the confirmation is skipped for a refused step and the refusal is a hard stop`() {
+    @Test fun `a plan with one long value is refused as a whole before the card`() {
+        val steps = listOf(
+            step("s1", "OPEN_APP", mapOf("appName" to "Firefox")),
+            step("s2", "TYPE_TEXT", mapOf("searchText" to "Search", "content" to "a".repeat(501)))
+        )
+        assertEquals(
+            "The value of \"content\" is too long for me to show you in full, so I won't do it.",
+            planTooLongToShow(steps)
+        )
+        assertNull(planTooLongToShow(steps.take(1)))
+    }
+
+    @Test fun `the refusal comes before the plan is stored or shown`() {
         val dir = listOf(File("."), File("app")).first { File(it, "src/main").isDirectory }
         val loop = File(dir, "src/main/java/com/opendroid/ai/core/agent/AgentLoop.kt").readText()
-        val refuseAt = loop.indexOf("tooLongToShow(params)")
-        val askAt = loop.indexOf("confirmationQuestion(step.description, canonical, params)")
-
-        assertTrue(refuseAt in 0 until askAt)
-        assertTrue(loop.substring(refuseAt, askAt).contains("ActionResult.Declined(com.opendroid.ai.core.guard.ActionGuard.STOP_PREFIX"))
+        val refuseAt = loop.indexOf("planTooLongToShow(plan.steps)")
+        val storeAt = loop.indexOf("planManager.startNewPlan(plan, context, PlanStatus.PROPOSED)")
+        assertTrue(refuseAt in 0 until storeAt)
     }
+
+    private fun step(id: String, action: String, params: Map<String, String>) =
+        com.opendroid.ai.data.models.PlanStep(stepId = id, order = 1, description = "d", action = action, params = params)
 
     // ---- bidi and zero-width characters are shown as markers ----
 
@@ -65,24 +77,5 @@ class ConfirmationLimitsTest {
     @Test fun `ordinary text and other unicode pass through unchanged`() {
         val text = "Hello, world! caf\u00E9 \u4F60\u597D \uD83D\uDE00 \u2026"
         assertEquals(text, visibleText(text))
-    }
-
-    @Test fun `the card shows a hidden reversal as a marker, not as reversed text`() {
-        val card = confirmationQuestion(
-            "Type it",
-            "TYPE_TEXT",
-            mapOf("content" to "send \u202Egpj.exe")
-        )
-
-        assertTrue(card.contains("content=send [U+202E]gpj.exe"))
-        assertFalse(card.contains('\u202E'))
-    }
-
-    @Test fun `markers apply to the description and parameter names too`() {
-        val card = confirmationQuestion("Do\u200B it", "TYPE_TEXT", mapOf("na\u202Eme" to "v"))
-
-        assertTrue(card.contains("Do[U+200B] it"))
-        assertTrue(card.contains("na[U+202E]me=v"))
-        assertFalse(card.any { isInvisibleFormatChar(it) })
     }
 }

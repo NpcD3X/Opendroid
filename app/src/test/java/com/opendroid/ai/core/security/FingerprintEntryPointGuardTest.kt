@@ -46,10 +46,10 @@ class FingerprintEntryPointGuardTest {
     @Test fun `GATED_ACTIONS is enforced before dispatch`() {
         assertTrue(code(File(ai, "core/guard/CoreActions.kt")).contains("val GATED_ACTIONS"))
         val gatedAt = loop.indexOf("val gatedRefusal = biometricGate.refusalForGatedAction(")
-        val confirmAt = loop.indexOf("confirmEveryAction(stepToExecute")
+        val dispatchAt = loop.indexOf("actionSequenceExecutor.dispatch(stepToExecute.action")
         assertTrue("gated check missing", gatedAt >= 0)
-        assertTrue("confirmation missing", confirmAt >= 0)
-        assertTrue("gated check ran after confirmation", gatedAt < confirmAt)
+        assertTrue("dispatch missing", dispatchAt >= 0)
+        assertTrue("gated check ran after dispatch", gatedAt < dispatchAt)
     }
 
     @Test fun `settings, key changes and connection tests call the gate`() {

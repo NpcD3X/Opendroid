@@ -825,7 +825,7 @@ fun ProposedPlanPrompt(
             // unbounded list of a long plan would push Reject/Approve off screen.
             Column(
                 modifier = Modifier
-                    .heightIn(max = 160.dp)
+                    .heightIn(max = 300.dp)
                     .verticalScroll(rememberScrollState())
             ) {
                 stepLines.forEachIndexed { i, line ->
@@ -839,7 +839,7 @@ fun ProposedPlanPrompt(
             }
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "You will be asked again before every step runs.",
+                text = "Your fingerprint approves exactly these steps. Nothing else runs.",
                 fontSize = 12.sp,
                 color = TextSecondary
             )

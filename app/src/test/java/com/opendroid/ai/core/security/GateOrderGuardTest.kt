@@ -7,7 +7,7 @@ import org.junit.Test
 /**
  * Source tripwires for the order of things around the fingerprint gate in AgentLoop. AgentLoop
  * cannot be built on the JVM (too many Android parts), so the order is pinned in the source and
- * the pieces it uses (SingleFlight, runAfterGate, confirmationQuestion) are tested directly.
+ * the pieces it uses (SingleFlight, runAfterGate, ApprovalLedger) are tested directly.
  */
 class GateOrderGuardTest {
 
@@ -72,12 +72,18 @@ class GateOrderGuardTest {
     }
 
     @Test fun `a denial does not reset the state of a task that is still running`() {
-        val gate = section("private suspend fun requireGate(", "private suspend fun confirmEveryAction(")
+        val gate = section("private suspend fun requireGate(", "private suspend fun parkedForApproval(")
         assertTrue(gate.contains("!other.isActive"))
     }
 
-    @Test fun `the confirmation card is built by confirmationQuestion and never cuts text silently`() {
-        assertTrue(loop.contains("confirmationQuestion(step.description, canonical, params)"))
-        assertTrue(!loop.contains(".take(60)"))
+    @Test fun `the approval hash is stored only after the gate says Allowed and the proposal is claimed`() {
+        val approve = section("override fun approveProposedPlan(", "private suspend fun runApproved(")
+        val gateAt = approve.indexOf("requireGate(\"Approve this plan\"")
+        val claimAt = approve.indexOf("claimProposedPlan(_agentState, planId)")
+        val recordAt = approve.indexOf("approvals.record(shown)")
+        assertTrue(gateAt in 0 until claimAt)
+        assertTrue(claimAt < recordAt)
+        // Recorded nowhere else: a denied or cancelled prompt leaves nothing approved.
+        assertTrue(Regex("approvals\\.record\\(").findAll(loop).count() == 1)
     }
 }
