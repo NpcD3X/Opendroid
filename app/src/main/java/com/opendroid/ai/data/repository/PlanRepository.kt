@@ -48,6 +48,28 @@ class PlanRepository @Inject constructor(
         )
     }
 
+    /**
+     * Run at app start. A plan still stored as RUNNING belongs to a process that no longer exists
+     * (the app was killed, the phone rebooted). It becomes STOPPED with a note, and is never resumed.
+     * Returns how many plans were changed.
+     */
+    suspend fun stopStaleRunningPlans(): Int {
+        val stale = planDao.getAllPlans().filter { it.status == PlanStatus.RUNNING.name }
+        stale.forEach { entity ->
+            val plan = mapEntityToPlan(entity)
+            val steps = plan.steps.map {
+                if (it.status == com.opendroid.ai.data.models.StepStatus.RUNNING) {
+                    it.copy(
+                        status = com.opendroid.ai.data.models.StepStatus.FAILED,
+                        error = "Stopped: the app closed before this step finished."
+                    )
+                } else it
+            }
+            savePlan(plan.copy(status = PlanStatus.STOPPED, steps = steps))
+        }
+        return stale.size
+    }
+
     suspend fun deletePlan(planId: String) {
         planDao.deletePlan(planId)
     }

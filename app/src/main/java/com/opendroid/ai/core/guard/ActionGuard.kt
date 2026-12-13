@@ -28,6 +28,20 @@ class ActionGuard internal constructor(private val store: ActionLogStore) {
             ?: ScreenGate.Decision.Paused("The accessibility service is not running, so I stopped.")
     }
 
+    /** Pause settings. Replaced in tests. */
+    @Volatile
+    var screenWait: ScreenWait = ScreenWait()
+
+    /** True when the phone is locked or its screen is off. Replaced in tests. */
+    @Volatile
+    var deviceLocked: () -> Boolean = {
+        OpenDroidAccessibilityService.getInstance()?.isDeviceLockedOrOff() ?: false
+    }
+
+    /** Told when a run pauses (with the reason) and when it resumes, so the chat can say so. */
+    @Volatile var onPaused: (String) -> Unit = {}
+    @Volatile var onResumed: () -> Unit = {}
+
     @Volatile private var stopped = false
     private val steps = AtomicInteger(0)
 
@@ -48,19 +62,21 @@ class ActionGuard internal constructor(private val store: ActionLogStore) {
         return after(action, params, block())
     }
 
-    /** Null means "go ahead"; otherwise the reason the action must not run. */
-    fun check(action: String): ActionResult.Declined? {
+    /** Null means "go ahead"; otherwise the reason the action must not run. May pause first. */
+    suspend fun check(action: String): ActionResult.Declined? {
         val refusal = refusalFor(action)
         if (refusal != null) log(action, "blocked", refusal)
         return refusal?.let { ActionResult.Declined(STOP_PREFIX + it) }
     }
 
-    private fun refusalFor(action: String): String? {
+    private suspend fun refusalFor(action: String): String? {
         if (stopped) return "You pressed stop."
         if (steps.incrementAndGet() > MAX_STEPS) return "I reached the limit of $MAX_STEPS steps for one task."
         if (action in CoreActions.SCREEN_ACTIONS) {
-            val decision = gate()
-            if (decision is ScreenGate.Decision.Paused) return decision.reason
+            // Another app, the shade, an overlay, split screen or a call pauses the run: nothing is
+            // read and no step runs until Firefox alone is back. Checked before EVERY step.
+            val outcome = screenWait.await(gate, deviceLocked, { stopped }, onPaused, onResumed)
+            if (outcome is ScreenWait.Outcome.Stop) return outcome.reason
         }
         return null
     }

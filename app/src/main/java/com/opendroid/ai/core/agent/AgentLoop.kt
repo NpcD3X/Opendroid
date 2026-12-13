@@ -411,6 +411,19 @@ class AgentLoop @Inject constructor(
     // The one fingerprint approval in force: which plan, and the hash of the steps the user saw.
     private val approvals = ApprovalLedger()
 
+    // The step the chat status line shows while a run is going, restored after a pause.
+    @Volatile private var runningStepDescription = ""
+
+    init {
+        // A paused run says so in the chat status line; resuming puts the step back.
+        actionGuard.onPaused = { reason ->
+            _agentState.value = AgentState.ExecutingPlan(
+                com.opendroid.ai.core.guard.ScreenWait.PAUSED_PREFIX + reason + " Bring Firefox back to the front to carry on."
+            )
+        }
+        actionGuard.onResumed = { _agentState.value = AgentState.ExecutingPlan(runningStepDescription) }
+    }
+
     // The session id pinned for whichever task currentJob is currently running end-to-end.
     // Resolved ONCE, right when a genuinely new task starts (processQuery for a fresh query,
     // or approveProposedPlan), then threaded as a plain parameter through that task's whole
@@ -989,13 +1002,13 @@ class AgentLoop @Inject constructor(
         waitingSessionId = null
         _proposedPlanSessionId.value = null
         _agentState.value = AgentState.Idle
-        jobToCancel?.cancel() ?: return
+        jobToCancel?.cancel()
         val planIdToCancel = planManager.currentPlan.value?.planId
         scope.launch {
             // Wait for the cancelled job to actually finish unwinding before marking
             // the plan cancelled, so its own (best-effort) status writes can't race
             // ahead of and overwrite the CANCELLED status set here.
-            jobToCancel.join()
+            jobToCancel?.join()
             if (planIdToCancel != null) {
                 planManager.cancelPlan(planIdToCancel)
             }
@@ -1083,9 +1096,22 @@ class AgentLoop @Inject constructor(
         try {
             runPlanLoop(plan, context, sessionId)
         } finally {
-            // An approval is for one run. Only a run paused by a model error keeps it, so Retry can finish it.
-            if (planManager.currentPlan.value?.status != PlanStatus.PAUSED) approvals.clear()
+            // Every end of a run - done, failed, stopped, timed out, cancelled, killed by a new task -
+            // leaves nothing behind: no RUNNING plan, no "Executing" status line, no approval.
+            withContext(NonCancellable) { resetAfterRun(plan.planId) }
         }
+    }
+
+    private suspend fun resetAfterRun(planId: String) {
+        val live = planManager.currentPlan.value
+        val ours = live?.planId == planId
+        if (ours && live?.status == PlanStatus.RUNNING) {
+            planManager.stopPlan(planId, "Stopped before this step finished.")
+        }
+        // An approval is for one run. Only a run paused by a model error keeps it, so Retry can finish it.
+        if (!ours || live?.status != PlanStatus.PAUSED) approvals.clear()
+        if (ours && _agentState.value is AgentState.ExecutingPlan) _agentState.value = AgentState.Idle
+        runningStepDescription = ""
     }
 
     /** Stops the run and puts the plan back in front of the user for a new fingerprint approval. */
@@ -1154,6 +1180,7 @@ class AgentLoop @Inject constructor(
                 returnToApproval(sessionId, ApprovalLedger.CHANGED_MESSAGE)
                 return
             }
+            runningStepDescription = stepToExecute.description
             _agentState.value = AgentState.ExecutingPlan(stepToExecute.description)
 
             // Parameters are used exactly as approved. A value filled in from an earlier step's
@@ -1377,7 +1404,7 @@ class AgentLoop @Inject constructor(
         sessionId: String
     ) {
         planManager.updateStepStatus(step.stepId, StepStatus.FAILED, error = declined.message)
-        planManager.cancelPlan(planId)
+        planManager.stopPlan(planId, declined.message)
         val stoppedByGuard = declined.message.startsWith(com.opendroid.ai.core.guard.ActionGuard.STOP_PREFIX)
         speakAndSaveMessage(
             if (stoppedByGuard) declined.message else "Okay, I won't go ahead with that.",

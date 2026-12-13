@@ -170,7 +170,7 @@ fun PlanHeaderCard(
                         PlanStatus.COMPLETED -> AccentCyan
                         PlanStatus.RUNNING -> AccentCyan
                         PlanStatus.FAILED -> AccentRed
-                        PlanStatus.CANCELLED -> Color(0xFFFFB300) // Amber, matches PlanStepCard's in-between/warning states
+                        PlanStatus.CANCELLED, PlanStatus.STOPPED -> Color(0xFFFFB300) // Amber, matches PlanStepCard's in-between/warning states
                         else -> TextSecondary
                     }
                     Box(
@@ -355,14 +355,14 @@ fun PastPlanRow(
                 imageVector = when (plan.status) {
                     PlanStatus.COMPLETED -> Icons.Default.Check
                     PlanStatus.FAILED -> Icons.Default.Close
-                    PlanStatus.CANCELLED -> Icons.Default.Cancel
+                    PlanStatus.CANCELLED, PlanStatus.STOPPED -> Icons.Default.Cancel
                     else -> Icons.Default.Info
                 },
                 contentDescription = plan.status.name,
                 tint = when (plan.status) {
                     PlanStatus.COMPLETED -> AccentCyan
                     PlanStatus.FAILED -> AccentRed
-                    PlanStatus.CANCELLED -> Color(0xFFFFB300) // Amber, matches PlanHeaderCard's CANCELLED color
+                    PlanStatus.CANCELLED, PlanStatus.STOPPED -> Color(0xFFFFB300) // Amber, matches PlanHeaderCard's CANCELLED color
                     else -> TextSecondary
                 },
                 modifier = Modifier.size(16.dp)

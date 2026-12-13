@@ -24,6 +24,13 @@ class OpenDroidAccessibilityService : AccessibilityService() {
         private set
 
     /** The gate decision right now. Looks only at package names and window flags. */
+    /** True when the keyguard is showing or the screen is off. A run never carries on through a lock. */
+    fun isDeviceLockedOrOff(): Boolean {
+        val keyguard = getSystemService(android.content.Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
+        val power = getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager
+        return keyguard?.isKeyguardLocked == true || power?.isInteractive == false
+    }
+
     fun currentGate(): ScreenGate.Decision {
         val snapshots = try {
             windows.map { w ->

@@ -37,17 +37,17 @@ object ScreenGate {
     }
 
     fun evaluate(windows: List<WindowSnapshot>): Decision {
-        if (windows.isEmpty()) return Decision.Paused("I can't tell which app is on screen, so I stopped.")
+        if (windows.isEmpty()) return Decision.Paused("I can't tell which app is on screen, so I paused.")
 
         val active = windows.filter { it.isActive }
-        if (active.size != 1) return Decision.Paused("I can't tell which window is in front, so I stopped.")
+        if (active.size != 1) return Decision.Paused("I can't tell which window is in front, so I paused.")
         val front = active.single()
         if (front.type != TYPE_APPLICATION) {
-            return Decision.Paused("Something other than an app is in front (for example the notification shade), so I stopped.")
+            return Decision.Paused("Something other than an app is in front (for example the notification shade), so I paused.")
         }
         val pkg = front.packageName
         if (!AppPolicy.isAllowed(pkg)) {
-            return Decision.Paused("The app in front is not on the allowed list, so I stopped and did not look at it.")
+            return Decision.Paused("The app in front is not on the allowed list, so I paused and did not look at it.")
         }
 
         for (other in windows) {
@@ -55,11 +55,11 @@ object ScreenGate {
             when (other.type) {
                 TYPE_INPUT_METHOD -> Unit // never read: only the allowed app's own window is ever captured
                 TYPE_ACCESSIBILITY_OVERLAY, TYPE_MAGNIFICATION_OVERLAY, TYPE_SPLIT_SCREEN_DIVIDER ->
-                    return Decision.Paused("An overlay or split screen is showing, so I stopped.")
+                    return Decision.Paused("An overlay or split screen is showing, so I paused.")
                 TYPE_APPLICATION ->
-                    return Decision.Paused("Another app window is showing next to this one, so I stopped.")
+                    return Decision.Paused("Another app window is showing next to this one, so I paused.")
                 else -> if (other.isFocused) {
-                    return Decision.Paused("A system window has focus, so I stopped.")
+                    return Decision.Paused("A system window has focus, so I paused.")
                 }
             }
         }

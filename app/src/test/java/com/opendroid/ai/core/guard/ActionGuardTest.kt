@@ -16,7 +16,11 @@ class ActionGuardTest {
     private val blocked = ScreenGate.Decision.Paused("The app in front is not on the allowed list, so I stopped and did not look at it.")
 
     private fun guard(decision: () -> ScreenGate.Decision) =
-        ActionGuard(ActionLogStore(tmp.newFolder(), System::currentTimeMillis)).also { it.gate = decision }
+        ActionGuard(ActionLogStore(tmp.newFolder(), System::currentTimeMillis)).also {
+            it.gate = decision
+            it.deviceLocked = { false }
+            it.screenWait = ScreenWait(timeoutMs = 40, pollMs = 10)
+        }
 
     private fun ok(msg: String = "done") = ActionResult(true, msg, null)
 
@@ -40,6 +44,49 @@ class ActionGuardTest {
         assertFalse(readCalled)
         assertEquals(null, r.data)
         assertTrue(r.error!!.startsWith(ActionGuard.STOP_PREFIX))
+    }
+
+    @Test fun `a paused run resumes and then runs the step once`() = runBlocking {
+        var calls = 0
+        val g = guard { if (++calls < 4) blocked else allowed }
+        g.screenWait = ScreenWait(timeoutMs = 5_000, pollMs = 5)
+        var paused = 0
+        var resumed = 0
+        g.onPaused = { paused++ }
+        g.onResumed = { resumed++ }
+        var ran = 0
+        val r = g.run("GET_SCREEN_TEXT", emptyMap()) { ran++; ok("page text") }
+        assertTrue(r.success)
+        assertEquals(1, ran)
+        assertEquals(1, paused)
+        assertEquals(1, resumed)
+    }
+
+    @Test fun `the screen is checked before every step, between typing and Enter too`() = runBlocking {
+        var front: ScreenGate.Decision = allowed
+        val g = guard { front }
+        assertTrue(g.run("TYPE_TEXT", mapOf("content" to "x")) { ok() }.success)
+        front = blocked // the shade came down between the two steps
+        var pressed = false
+        val r = g.run("PRESS_ENTER", emptyMap()) { pressed = true; ok() }
+        assertFalse(pressed)
+        assertTrue(r is ActionResult.Declined)
+    }
+
+    @Test fun `a locked phone stops a step at once without waiting`() = runBlocking {
+        val g = guard { blocked }
+        g.deviceLocked = { true }
+        g.screenWait = ScreenWait(timeoutMs = 60_000, pollMs = 60_000)
+        val r = g.run("GET_SCREEN_TEXT", emptyMap()) { ok("x") }
+        assertEquals(ActionGuard.STOP_PREFIX + ScreenWait.LOCKED, r.error)
+    }
+
+    @Test fun `stop, then a new task starts at once with a clean guard`() = runBlocking {
+        val g = guard { allowed }
+        g.stop()
+        assertTrue(g.run("GET_SCREEN_TEXT", emptyMap()) { ok() } is ActionResult.Declined)
+        g.beginTask()
+        assertTrue(g.run("GET_SCREEN_TEXT", emptyMap()) { ok() }.success)
     }
 
     @Test fun `screen actions run when Firefox is in front`() = runBlocking {
