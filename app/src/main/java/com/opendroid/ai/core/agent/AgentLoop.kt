@@ -371,7 +371,13 @@ interface ChatAgent {
     fun approveProposedPlan(context: Context, planId: String)
     fun rejectProposedPlan()
     fun cancelCurrentTask()
+
+    /** Text to put back in the task box (a request no plan could be made from), or null. */
+    val inputToRestore: StateFlow<String?> get() = NO_INPUT_TO_RESTORE
+    fun consumeInputToRestore() {}
 }
+
+private val NO_INPUT_TO_RESTORE: StateFlow<String?> = MutableStateFlow<String?>(null).asStateFlow()
 
 @Singleton
 class AgentLoop @Inject constructor(
@@ -413,6 +419,13 @@ class AgentLoop @Inject constructor(
 
     // The step the chat status line shows while a run is going, restored after a pause.
     @Volatile private var runningStepDescription = ""
+
+    // The user's text, handed back to the task box when no plan could be made from it.
+    private val _inputToRestore = MutableStateFlow<String?>(null)
+    override val inputToRestore: StateFlow<String?> = _inputToRestore.asStateFlow()
+    override fun consumeInputToRestore() {
+        _inputToRestore.value = null
+    }
 
     init {
         // A paused run says so in the chat status line; resuming puts the step back.
@@ -836,8 +849,18 @@ class AgentLoop @Inject constructor(
     private suspend fun generatePlan(userMsg: ChatMessage, context: Context, sessionId: String) {
         try {
             val provider = llmProviderFactory.getActiveProvider()
-            val response = provider.complete(buildPlanningRequest(userMsg))
-            val plan = parsePlanFromLlmResponse(response.content, userMsg.text)
+            val outcome = PlanRouting.obtain(
+                userText = userMsg.text,
+                ask = { hint -> provider.complete(buildPlanningRequest(userMsg, hint)).content },
+                parse = { parsePlanFromLlmResponse(it, userMsg.text) }
+            )
+            val plan = when (outcome) {
+                is PlanRouting.Outcome.Planned -> outcome.plan
+                PlanRouting.Outcome.Unparseable -> {
+                    showPlanFailure(userMsg, sessionId)
+                    return
+                }
+            }
 
             // A plan that only talks (CHAT steps) does nothing on the phone, so it is shown as a
             // reply rather than sent through the approval gate.
@@ -901,7 +924,13 @@ class AgentLoop @Inject constructor(
         } catch (e: Exception) {
             android.util.Log.e("AgentLoop", "Failed to log plan generation failure: ${e.localizedMessage}")
         }
-        executeSimpleQuery(userMsg, sessionId)
+        showPlanFailure(userMsg, sessionId)
+    }
+
+    /** One fixed sentence, never the model's text, and the user's own text goes back in the box. */
+    private suspend fun showPlanFailure(userMsg: ChatMessage, sessionId: String) {
+        _inputToRestore.value = userMsg.text
+        speakAndSaveMessage(PlanRouting.FAILURE_MESSAGE, sessionId)
     }
 
     /**

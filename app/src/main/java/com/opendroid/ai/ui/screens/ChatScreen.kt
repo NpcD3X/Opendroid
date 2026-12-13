@@ -88,6 +88,13 @@ fun ChatScreen(
 
     val listState = rememberLazyListState()
     var inputQuery by remember { mutableStateOf("") }
+    val inputToRestore by viewModel.inputToRestore.collectAsState()
+    LaunchedEffect(inputToRestore) {
+        val text = inputToRestore ?: return@LaunchedEffect
+        // Only into an empty box: never over what the user has typed since.
+        if (inputQuery.isBlank()) inputQuery = text
+        viewModel.consumeInputToRestore()
+    }
     val isListening = false // voice input was removed; typed input only
     var transcriptionText by remember { mutableStateOf("") }
     var voiceError by remember { mutableStateOf<String?>(null) }
