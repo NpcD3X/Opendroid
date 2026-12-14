@@ -15,6 +15,11 @@ object ExecutionHistoryPrivacy {
     const val FILE_TEXT_ACTION = "AGENT_FOLDER_READ"
     const val FILE_TEXT_PREFIX = "File text: "
     const val PAGE_TEXT_ACTION = "GET_SCREEN_TEXT"
+
+    /** Every action whose result is text read from a page. */
+    val PAGE_TEXT_ACTIONS: Set<String> = setOf(PAGE_TEXT_ACTION, "SEARCH")
+
+    fun isPageTextAction(actionName: String): Boolean = PAGE_TEXT_ACTIONS.any { it.equals(actionName.trim(), ignoreCase = true) }
     const val PAGE_TEXT_PREFIX = "Page text: "
 
     private val sensitiveKey = Regex(
@@ -49,7 +54,7 @@ object ExecutionHistoryPrivacy {
             if (resultData.startsWith(FILE_TEXT_PREFIX)) return resultData
             return fileTextSummary(params["filename"].orEmpty(), resultData.toByteArray(Charsets.UTF_8).size)
         }
-        if (actionName.equals(PAGE_TEXT_ACTION, ignoreCase = true)) {
+        if (isPageTextAction(actionName)) {
             if (resultData.startsWith(PAGE_TEXT_PREFIX)) return resultData
             return pageTextSummary(resultData)
         }

@@ -1,5 +1,6 @@
 package com.opendroid.ai.core.agent
 
+import com.opendroid.ai.data.models.PlanStep
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -48,6 +49,13 @@ internal fun tooLongToShow(params: Map<String, String>): String? {
 }
 
 /**
+ * The refusal for a plan with any step value too long to show in full, or null. Checked when
+ * the plan is built, before the approval card exists, so a card never shows a cut-off value.
+ */
+internal fun planTooLongToShow(steps: List<PlanStep>): String? =
+    steps.firstNotNullOfOrNull { tooLongToShow(it.params) }
+
+/**
  * Bidirectional-control and zero-width characters change how text looks or hide it. On the
  * card each one is replaced by a visible marker such as [U+202E], so the user sees that it is
  * there instead of it silently reordering or hiding what they read.
@@ -71,25 +79,14 @@ internal fun isInvisibleFormatChar(ch: Char): Boolean {
 }
 
 /**
- * One parameter value as the user sees it on the confirmation card: the whole value when
- * it is at most [CONFIRM_VALUE_CAP] characters, otherwise the first [CONFIRM_VALUE_CAP]
- * and a marker with the exact number of characters left out. Line breaks are shown as a
- * visible symbol so a value cannot fake extra lines of the card.
+ * ASK_USER and CHAT only talk to the user. They end the plan: the words go to the chat, nothing
+ * waits for typed input, and the user's answer starts a new task with its own plan and fingerprint.
  */
-internal fun confirmValue(value: String): String {
-    val shown = value.take(CONFIRM_VALUE_CAP)
-    val cleaned = visibleText(shown).replace("\r\n", "\u23CE").replace('\n', '\u23CE').replace('\r', '\u23CE')
-    val hidden = value.length - shown.length
-    return when {
-        hidden <= 0 -> cleaned
-        hidden == 1 -> "$cleaned \u2026 [1 more character not shown]"
-        else -> "$cleaned \u2026 [$hidden more characters not shown]"
-    }
-}
+internal fun endsPlanWithMessage(canonicalActionName: String): Boolean =
+    canonicalActionName == "ASK_USER" || canonicalActionName == "DISPLAY_INFO"
 
-/** The text of the "Allow this step?" card. */
-internal fun confirmationQuestion(description: String, action: String, params: Map<String, String>): String {
-    val shown = params.entries.joinToString(", ") { "${visibleText(it.key)}=${confirmValue(it.value)}" }
-    return "Allow this step? ${visibleText(description)}\nAction: $action" +
-        (if (shown.isNotEmpty()) " ($shown)" else "") + "\nReply yes or no."
-}
+/** The words an ASK_USER or CHAT step shows in the chat. */
+internal fun handOffMessage(params: Map<String, String>): String =
+    listOf("question", "message", "response", "text", "content", "info")
+        .firstNotNullOfOrNull { params[it]?.takeIf(String::isNotBlank) }
+        ?: "Please tell me what you want me to do."

@@ -1,3 +1,5 @@
+> **Status (build/phone-test-fixes):** nothing in the app replays a macro or routine. The "Save completed task as macro" button and its saving code were removed. The tables, DAO and Memory-screen list remain untouched (no migration). Treat the text below as history, not as current behaviour.
+
 # Macros, Routines and Execution History
 
 Saved macros and habit routines run as an ordered list of actions through the same action dispatcher used by agent plans. Parameters may reference an earlier step with `$stepId` (the legacy `$$stepId` form is also accepted). Execution stops at the first failed step. A configured fallback action is attempted at most once for that step; a fallback failure is still a macro failure.

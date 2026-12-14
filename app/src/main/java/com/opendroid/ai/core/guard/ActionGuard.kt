@@ -28,13 +28,31 @@ class ActionGuard internal constructor(private val store: ActionLogStore) {
             ?: ScreenGate.Decision.Paused("The accessibility service is not running, so I stopped.")
     }
 
+    /** Pause settings. Replaced in tests. */
+    @Volatile
+    var screenWait: ScreenWait = ScreenWait()
+
+    /** True when the phone is locked or its screen is off. Replaced in tests. */
+    @Volatile
+    var deviceLocked: () -> Boolean = {
+        OpenDroidAccessibilityService.getInstance()?.isDeviceLockedOrOff() ?: false
+    }
+
+    /** Told when a run pauses (with the reason) and when it resumes, so the chat can say so. */
+    @Volatile var onPaused: (String) -> Unit = {}
+    @Volatile var onResumed: () -> Unit = {}
+
     @Volatile private var stopped = false
     private val steps = AtomicInteger(0)
 
-    /** Called when a plan starts running: clears the stop switch and the step counter. */
+    /** Page text one task may keep (see [PageTextBudget]); reset when a task starts. */
+    val pageBudget = com.opendroid.ai.core.llm.PageTextBudget()
+
+    /** Called when a plan starts running: clears the stop switch, the step counter and the page text budget. */
     fun beginTask() {
         stopped = false
         steps.set(0)
+        pageBudget.reset()
     }
 
     /** The stop switch. Nothing runs after this until the next task starts. */
@@ -48,36 +66,39 @@ class ActionGuard internal constructor(private val store: ActionLogStore) {
         return after(action, params, block())
     }
 
-    /** Null means "go ahead"; otherwise the reason the action must not run. */
-    fun check(action: String): ActionResult.Declined? {
-        val refusal = refusalFor(action)
+    /** Null means "go ahead"; otherwise the reason the action must not run. May pause first. */
+    suspend fun check(action: String): ActionResult.Declined? {
+        val refusal = refusalFor(action, countStep = true)
         if (refusal != null) log(action, "blocked", refusal)
         return refusal?.let { ActionResult.Declined(STOP_PREFIX + it) }
     }
 
-    private fun refusalFor(action: String): String? {
+    /**
+     * The same checks for a part of one step (SEARCH finds the field, types, presses Enter and reads
+     * as four parts): stop, pause and lock are checked again before each part, but the step is
+     * counted once, by [check], when the whole step began.
+     */
+    suspend fun checkPart(action: String): ActionResult.Declined? {
+        val refusal = refusalFor(action, countStep = false)
+        if (refusal != null) log(action, "blocked", refusal)
+        return refusal?.let { ActionResult.Declined(STOP_PREFIX + it) }
+    }
+
+    private suspend fun refusalFor(action: String, countStep: Boolean): String? {
         if (stopped) return "You pressed stop."
-        if (steps.incrementAndGet() > MAX_STEPS) return "I reached the limit of $MAX_STEPS steps for one task."
+        if (countStep && steps.incrementAndGet() > MAX_STEPS) return "I reached the limit of $MAX_STEPS steps for one task."
         if (action in CoreActions.SCREEN_ACTIONS) {
-            val decision = gate()
-            if (decision is ScreenGate.Decision.Paused) return decision.reason
+            // Another app, the shade, an overlay, split screen or a call pauses the run: nothing is
+            // read and no step runs until Firefox alone is back. Checked before EVERY step.
+            val outcome = screenWait.await(gate, deviceLocked, { stopped }, onPaused, onResumed)
+            if (outcome is ScreenWait.Outcome.Stop) return outcome.reason
         }
         return null
     }
 
     /** Records the outcome. A failed open-app or typing step is a hard stop, never retried another way. */
     fun after(action: String, params: Map<String, String>, result: ActionResult): ActionResult {
-        val pkg = (gate() as? ScreenGate.Decision.Allowed)?.packageName
-        val bytes = (result as? ActionResult.Success)?.dataMap?.get("bytes").orEmpty()
-        val detail = when (action) {
-            "TYPE_TEXT" -> "chars=${params["content"]?.length ?: 0}"
-            // File name and size only: the folder's text is never logged.
-            "AGENT_FOLDER_READ", "AGENT_FOLDER_CREATE" ->
-                "file=${AgentFolder.logName(params["filename"])} bytes=$bytes"
-            "AGENT_FOLDER_LIST" -> "count=${(result as? ActionResult.Success)?.dataMap?.get("count").orEmpty()}"
-            else -> ""
-        }
-        log(action, if (result.success) "ok" else "failed", detail, pkg)
+        record(action, params, result)
         val hardStop = !result.success && (action == "TYPE_TEXT" || action == "OPEN_APP")
         return if (hardStop) {
             val why = if (action == "TYPE_TEXT") {
@@ -91,12 +112,30 @@ class ActionGuard internal constructor(private val store: ActionLogStore) {
         }
     }
 
+    /** Writes one line to the action log (action, outcome, counts only; never text). */
+    fun record(action: String, params: Map<String, String>, result: ActionResult) {
+        val pkg = (gate() as? ScreenGate.Decision.Allowed)?.packageName
+        val bytes = (result as? ActionResult.Success)?.dataMap?.get("bytes").orEmpty()
+        val detail = when (action) {
+            "TYPE_TEXT" -> "chars=${params["content"]?.length ?: 0}"
+            // The number of characters only: the words searched for are never logged.
+            "SEARCH" -> "chars=${params["query"]?.length ?: 0}"
+            // File name and size only: the folder's text is never logged.
+            "AGENT_FOLDER_READ", "AGENT_FOLDER_CREATE" ->
+                "file=${AgentFolder.logName(params["filename"])} bytes=$bytes"
+            "AGENT_FOLDER_LIST" -> "count=${(result as? ActionResult.Success)?.dataMap?.get("count").orEmpty()}"
+            else -> ""
+        }
+        log(action, if (result.success) "ok" else "failed", detail, pkg)
+    }
+
     private fun log(action: String, outcome: String, detail: String, pkg: String? = null) {
         store.append(action, pkg, outcome, detail)
     }
 
     companion object {
-        const val MAX_STEPS = 25
+        /** One task's hard cap: the same as the planner's, so a plan that was approved can always finish. */
+        const val MAX_STEPS = 30
         const val STOP_PREFIX = "Stopped: "
     }
 }

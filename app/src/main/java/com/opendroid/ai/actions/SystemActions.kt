@@ -6,18 +6,15 @@ import android.content.Intent
 import android.util.Log
 import com.opendroid.ai.actions.base.Action
 import com.opendroid.ai.actions.base.ActionResult
-import com.opendroid.ai.core.agent.AgentLoop
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class SystemActions @Inject constructor(
-    private val agentLoop: dagger.Lazy<AgentLoop>
-) {
+class SystemActions @Inject constructor() {
 
     fun getActions(): List<Action> = listOf(
         OpenAppAction(),
-        AskUserAction(agentLoop),
+        AskUserAction(),
         DisplayInfoAction()
     )
 
@@ -54,19 +51,15 @@ class SystemActions @Inject constructor(
         }
     }
 
-    private class AskUserAction(
-        private val agentLoop: dagger.Lazy<AgentLoop>
-    ) : Action {
+    /**
+     * Shows the question. It never waits for typed input: the plan ends here (see
+     * endsPlanWithMessage in AgentLoop) and the answer starts a new task of its own.
+     */
+    private class AskUserAction : Action {
         override val name: String = "ASK_USER"
         override suspend fun execute(params: Map<String, String>, context: Context): ActionResult {
             val question = params["question"] ?: params["message"] ?: "Please provide the required information."
-            agentLoop.get().onSpeakCallback?.invoke(question)
-            try {
-                android.os.Handler(android.os.Looper.getMainLooper()).post {
-                    android.widget.Toast.makeText(context, question, android.widget.Toast.LENGTH_LONG).show()
-                }
-            } catch (e: Exception) {}
-            return askUserResult(agentLoop.get().awaitUserResponse().trim())
+            return ActionResult.Success(dataMap = mapOf("message" to question, "displayed" to "true"))
         }
     }
 

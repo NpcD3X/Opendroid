@@ -2,7 +2,6 @@ package com.opendroid.ai.core.agent
 
 import android.content.Context
 import com.opendroid.ai.actions.ActionDispatcher
-import com.opendroid.ai.actions.askForConfirmation
 import com.opendroid.ai.actions.base.ActionResult
 import com.opendroid.ai.core.llm.LLMProviderFactory
 import com.opendroid.ai.core.llm.LLMRequest
@@ -57,7 +56,6 @@ import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private const val MAX_NEEDS_INPUT_PROMPTS = 5
 private const val MAX_INCOMPLETE_MESSAGE_IDS = 100
 private val CONTACT_NUMBER_PROMPT_ACTIONS = setOf("MAKE_CALL", "SEND_SMS", "SEND_WHATSAPP", "SEND_TELEGRAM")
 
@@ -373,7 +371,13 @@ interface ChatAgent {
     fun approveProposedPlan(context: Context, planId: String)
     fun rejectProposedPlan()
     fun cancelCurrentTask()
+
+    /** Text to put back in the task box (a request no plan could be made from), or null. */
+    val inputToRestore: StateFlow<String?> get() = NO_INPUT_TO_RESTORE
+    fun consumeInputToRestore() {}
 }
+
+private val NO_INPUT_TO_RESTORE: StateFlow<String?> = MutableStateFlow<String?>(null).asStateFlow()
 
 @Singleton
 class AgentLoop @Inject constructor(
@@ -409,6 +413,29 @@ class AgentLoop @Inject constructor(
 
     // At most one Approve fingerprint prompt at a time: a second tap does nothing.
     private val approveFlight = SingleFlight()
+
+    // The one fingerprint approval in force: which plan, and the hash of the steps the user saw.
+    private val approvals = ApprovalLedger()
+
+    // The step the chat status line shows while a run is going, restored after a pause.
+    @Volatile private var runningStepDescription = ""
+
+    // The user's text, handed back to the task box when no plan could be made from it.
+    private val _inputToRestore = MutableStateFlow<String?>(null)
+    override val inputToRestore: StateFlow<String?> = _inputToRestore.asStateFlow()
+    override fun consumeInputToRestore() {
+        _inputToRestore.value = null
+    }
+
+    init {
+        // A paused run says so in the chat status line; resuming puts the step back.
+        actionGuard.onPaused = { reason ->
+            _agentState.value = AgentState.ExecutingPlan(
+                com.opendroid.ai.core.guard.ScreenWait.PAUSED_PREFIX + reason + " Bring Firefox back to the front to carry on."
+            )
+        }
+        actionGuard.onResumed = { _agentState.value = AgentState.ExecutingPlan(runningStepDescription) }
+    }
 
     // The session id pinned for whichever task currentJob is currently running end-to-end.
     // Resolved ONCE, right when a genuinely new task starts (processQuery for a fresh query,
@@ -479,36 +506,6 @@ class AgentLoop @Inject constructor(
 
     val isWaitingForUserInput: Boolean
         get() = waitingSessionId != null
-
-    /**
-     * Suspends until the user answers a prompt this task just posted. Defaults to
-     * whichever session the currently running task is pinned to (activeTaskSessionId) -
-     * correct for every existing internal caller, since a call to this function only ever
-     * happens from within that task's own execution. Pass a session explicitly only if
-     * that assumption doesn't hold.
-     */
-    suspend fun awaitUserResponse(sessionId: String = _activeTaskSessionId.value.orEmpty()): String =
-        awaitUserReply(sessionId).text
-
-    /** Like [awaitUserResponse], but also returns the contact tapped on a picker card, if any. */
-    private suspend fun awaitUserReply(sessionId: String): UserReply {
-        val request = PendingUserInput(sessionId, UUID.randomUUID().toString(), CompletableDeferred())
-        waitingSessionId = sessionId
-        pendingUserInput = request
-        try {
-            return request.deferred.await()
-        } finally {
-            // Only clear state that is still ours - a newer prompt for the same (or a
-            // different) session, or an explicit abandon/cancel, may already have
-            // replaced or cleared it, and clobbering that would be wrong.
-            if (pendingUserInput === request) {
-                pendingUserInput = null
-            }
-            if (waitingSessionId == sessionId) {
-                waitingSessionId = null
-            }
-        }
-    }
 
     fun setAgentState(state: AgentState) {
         _agentState.value = state
@@ -852,8 +849,18 @@ class AgentLoop @Inject constructor(
     private suspend fun generatePlan(userMsg: ChatMessage, context: Context, sessionId: String) {
         try {
             val provider = llmProviderFactory.getActiveProvider()
-            val response = provider.complete(buildPlanningRequest(userMsg))
-            val plan = parsePlanFromLlmResponse(response.content, userMsg.text)
+            val outcome = PlanRouting.obtain(
+                userText = userMsg.text,
+                ask = { hint -> provider.complete(buildPlanningRequest(userMsg, hint)).content },
+                parse = { parsePlanFromLlmResponse(it, userMsg.text) }
+            )
+            val plan = when (outcome) {
+                is PlanRouting.Outcome.Planned -> outcome.plan
+                PlanRouting.Outcome.Unparseable -> {
+                    showPlanFailure(userMsg, sessionId)
+                    return
+                }
+            }
 
             // A plan that only talks (CHAT steps) does nothing on the phone, so it is shown as a
             // reply rather than sent through the approval gate.
@@ -863,6 +870,17 @@ class AgentLoop @Inject constructor(
                     speakAndSaveMessage(reply, sessionId, badge = "Reply")
                     return
                 }
+            }
+
+            // A value too long to show in full is refused here, before any card exists.
+            planTooLongToShow(plan.steps)?.let { refusal ->
+                speakAndSaveMessage(refusal, sessionId)
+                return
+            }
+            // Too many steps or searches, or a search that is not plain words: refused before any card.
+            PlanLimits.refusal(plan.steps)?.let { refusal ->
+                speakAndSaveMessage(refusal, sessionId)
+                return
             }
 
             // The validated copy is what runs, so it is what gets approved and shown:
@@ -911,7 +929,13 @@ class AgentLoop @Inject constructor(
         } catch (e: Exception) {
             android.util.Log.e("AgentLoop", "Failed to log plan generation failure: ${e.localizedMessage}")
         }
-        executeSimpleQuery(userMsg, sessionId)
+        showPlanFailure(userMsg, sessionId)
+    }
+
+    /** One fixed sentence, never the model's text, and the user's own text goes back in the box. */
+    private suspend fun showPlanFailure(userMsg: ChatMessage, sessionId: String) {
+        _inputToRestore.value = userMsg.text
+        speakAndSaveMessage(PlanRouting.FAILURE_MESSAGE, sessionId)
     }
 
     /**
@@ -920,7 +944,7 @@ class AgentLoop @Inject constructor(
      * happens: no job cancelled, no grant persisted, no step run.
      */
     override fun approveProposedPlan(context: Context, planId: String) {
-        if (_agentState.value !is AgentState.PlanProposed) return
+        val shown = (_agentState.value as? AgentState.PlanProposed)?.plan ?: return
         // A second tap while the fingerprint prompt is open does nothing.
         val release = approveFlight.tryStart() ?: return
         val replacedJob = currentJob
@@ -935,6 +959,8 @@ class AgentLoop @Inject constructor(
                 release()
             }
             if (!claimProposedPlan(_agentState, planId)) return@launch
+            // Stored only now that the fingerprint said Allowed: the hash of the steps the card showed.
+            approvals.record(shown)
             // Only now, with the gate passed and the proposal claimed, is the old task stopped.
             replacedJob?.cancel()
             runApprovedPlan(
@@ -1010,13 +1036,13 @@ class AgentLoop @Inject constructor(
         waitingSessionId = null
         _proposedPlanSessionId.value = null
         _agentState.value = AgentState.Idle
-        jobToCancel?.cancel() ?: return
+        jobToCancel?.cancel()
         val planIdToCancel = planManager.currentPlan.value?.planId
         scope.launch {
             // Wait for the cancelled job to actually finish unwinding before marking
             // the plan cancelled, so its own (best-effort) status writes can't race
             // ahead of and overwrite the CANCELLED status set here.
-            jobToCancel.join()
+            jobToCancel?.join()
             if (planIdToCancel != null) {
                 planManager.cancelPlan(planIdToCancel)
             }
@@ -1101,6 +1127,48 @@ class AgentLoop @Inject constructor(
     }
 
     private suspend fun executePlanLoop(plan: Plan, context: Context, sessionId: String) {
+        try {
+            runPlanLoop(plan, context, sessionId)
+        } finally {
+            // Every end of a run - done, failed, stopped, timed out, cancelled, killed by a new task -
+            // leaves nothing behind: no RUNNING plan, no "Executing" status line, no approval.
+            withContext(NonCancellable) { resetAfterRun(plan.planId) }
+        }
+    }
+
+    private suspend fun resetAfterRun(planId: String) {
+        val live = planManager.currentPlan.value
+        val ours = live?.planId == planId
+        if (ours && live?.status == PlanStatus.RUNNING) {
+            planManager.stopPlan(planId, "Stopped before this step finished.")
+        }
+        // An approval is for one run. Only a run paused by a model error keeps it, so Retry can finish it.
+        if (!ours || live?.status != PlanStatus.PAUSED) approvals.clear()
+        if (ours && _agentState.value is AgentState.ExecutingPlan) _agentState.value = AgentState.Idle
+        runningStepDescription = ""
+    }
+
+    /** Stops the run and puts the plan back in front of the user for a new fingerprint approval. */
+    private suspend fun returnToApproval(sessionId: String, message: String) {
+        approvals.clear()
+        planManager.updatePlanStatus(PlanStatus.PROPOSED)
+        speakAndSaveMessage(message, sessionId)
+        val live = planManager.currentPlan.value
+        if (live != null) proposePlan(live, sessionId) else _agentState.value = AgentState.Idle
+    }
+
+    private suspend fun runPlanLoop(plan: Plan, context: Context, sessionId: String) {
+        when (approvals.begin(plan.planId)) {
+            ApprovalLedger.Start.Ok -> Unit
+            ApprovalLedger.Start.Expired -> {
+                returnToApproval(sessionId, ApprovalLedger.EXPIRED_MESSAGE)
+                return
+            }
+            ApprovalLedger.Start.NotApproved -> {
+                returnToApproval(sessionId, ApprovalLedger.NOT_APPROVED_MESSAGE)
+                return
+            }
+        }
         actionGuard.beginTask()
         planManager.updatePlanStatus(PlanStatus.RUNNING)
         var currentPlanState = planManager.currentPlan.value ?: return
@@ -1132,39 +1200,68 @@ class AgentLoop @Inject constructor(
                 break
             }
 
+            // RUNNING first: from here the Plan tab can no longer edit this step.
             planManager.updateStepStatus(nextStep.stepId, StepStatus.RUNNING)
 
-            // Re-read the step's current description/action/params immediately before
-            // dispatching. getStepSnapshot takes the same mutex the Plan-tab editor's
-            // mutators (updateStepDescription / updateStepParams) hold, so this always
-            // observes whichever edit last committed to the DB - never the stale copy
-            // getActiveStep() handed back at the top of this loop iteration, which a
-            // concurrent edit landing in between would otherwise silently outrun.
+            // The step as it is right now, read after it was locked as RUNNING.
             val stepToExecute = planManager.getStepSnapshot(nextStep.stepId) ?: nextStep
+
+            // Before every step: the plan must still be exactly what the fingerprint approved. A
+            // Plan-tab edit, a re-evaluation, a database change or page text that rewrote a step
+            // all stop the run here, with nothing run and a new approval asked for.
+            if (approvals.verify(planManager.currentPlan.value) != ApprovalLedger.Verdict.Ok) {
+                planManager.updateStepStatus(nextStep.stepId, StepStatus.PENDING)
+                returnToApproval(sessionId, ApprovalLedger.CHANGED_MESSAGE)
+                return
+            }
+            runningStepDescription = stepToExecute.description
             _agentState.value = AgentState.ExecutingPlan(stepToExecute.description)
 
-            // Resolve parameters from prior step results
+            // Parameters are used exactly as approved. A value filled in from an earlier step's
+            // result (which may be page text) would be text nobody approved, so it stops the run.
             val resolvedParams = actionSequenceExecutor.resolveParameters(
                 params = stepToExecute.params,
                 priorSteps = currentPlanState.steps
             )
+            if (resolvedParams != stepToExecute.params) {
+                planManager.updateStepStatus(nextStep.stepId, StepStatus.PENDING)
+                returnToApproval(sessionId, ApprovalLedger.CHANGED_MESSAGE)
+                return
+            }
 
             // Redaction and gating use the dispatcher's canonical mapped action, not the
-            // raw plan action string — the dispatcher accepts non-canonical names.
+            // raw plan action string - the dispatcher accepts non-canonical names.
             val canonicalActionName = actionDispatcher.canonicalActionName(stepToExecute.action, resolvedParams)
 
-            // Execute the action dispatcher. Anything in GATED_ACTIONS needs a fresh
-            // fingerprint even before the usual per-step confirmation.
+            // ASK_USER and CHAT end the plan: the words go to the chat and nothing waits for typed
+            // input. The answer starts a new task with its own plan and its own fingerprint.
+            if (endsPlanWithMessage(canonicalActionName)) {
+                planManager.updateStepStatus(stepToExecute.stepId, StepStatus.COMPLETED, result = "Shown to you in the chat.")
+                planManager.updatePlanStatus(PlanStatus.COMPLETED)
+                speakAndSaveMessage(
+                    handOffMessage(resolvedParams),
+                    sessionId,
+                    badge = if (canonicalActionName == "ASK_USER") "Question" else "Reply"
+                )
+                return
+            }
+
+            // Anything in GATED_ACTIONS needs a fresh fingerprint of its own.
             val gatedRefusal = biometricGate.refusalForGatedAction(
                 canonicalActionName,
                 com.opendroid.ai.core.guard.CoreActions.GATED_ACTIONS
             )
-            // Every action that touches an app waits for the user's yes first.
-            val notConfirmed = gatedRefusal ?: confirmEveryAction(stepToExecute, resolvedParams, sessionId)
-            var actionResult = notConfirmed ?: try {
-                var result = actionSequenceExecutor.dispatch(stepToExecute.action, resolvedParams, context)
-
-                resolveNeedsInput(result, stepToExecute.action, resolvedParams, context, sessionId)
+            var actionResult = gatedRefusal ?: try {
+                val result = actionSequenceExecutor.dispatch(stepToExecute.action, resolvedParams, context)
+                // A missing value is never asked for in the chat while Firefox should be in front.
+                if (result is ActionResult.NeedsInput) {
+                    ActionResult.Declined(
+                        com.opendroid.ai.core.guard.ActionGuard.STOP_PREFIX +
+                            "A step is missing a value. Ask again with all the details."
+                    )
+                } else {
+                    result
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1256,55 +1353,12 @@ class AgentLoop @Inject constructor(
                 speakAndSaveSummary(planManager.currentPlan.value ?: currentPlanState, false, sessionId)
                 return
             } else {
-                // Try fallback action
-                if (actionSequenceExecutor.shouldAttemptFallback(actionResult, stepToExecute)) {
-                    // A cancel during the primary must not fire the fallback, which can be
-                    // a SEND_SMS or MAKE_CALL the user just stopped.
-                    currentCoroutineContext().ensureActive()
-                    val fallbackRefused = confirmEveryAction(
-                        stepToExecute.copy(action = stepToExecute.fallback),
-                        resolvedParams,
-                        sessionId
-                    )
-                    val fallbackResult = fallbackRefused ?: try {
-                        actionSequenceExecutor.dispatch(stepToExecute.fallback, resolvedParams, context)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        ActionResult(false, null, e.localizedMessage ?: "Unknown execution error")
-                    }
-                    if (fallbackResult is ActionResult.Declined) {
-                        cancelDeclinedPlan(stepToExecute, fallbackResult, currentPlanState.planId, sessionId)
-                        return
-                    }
-                    if (fallbackResult.success) {
-                        // The result is what later steps read as $sN and the summary
-                        // speaks, so it holds only the fallback's data. The primary's
-                        // error goes to the log.
-                        android.util.Log.w(
-                            "AgentLoop",
-                            "Step ${stepToExecute.stepId} primary failed, fallback succeeded: " +
-                                actionResult.error?.let(com.opendroid.ai.core.crash.CrashLogRedactor::redact)
-                        )
-                        planManager.updateStepStatus(
-                            stepToExecute.stepId,
-                            StepStatus.COMPLETED,
-                            result = completedStepResult(fallbackResult)
-                        )
-                    } else {
-                        planManager.updateStepStatus(
-                            stepToExecute.stepId,
-                            StepStatus.FAILED,
-                            error = "Primary failed: ${actionResult.error}. Fallback failed: ${fallbackResult.error}"
-                        )
-                    }
-                } else {
-                    planManager.updateStepStatus(
-                        stepToExecute.stepId,
-                        StepStatus.FAILED,
-                        error = actionResult.error ?: "Action execution failed."
-                    )
-                }
+                // No fallback action: the card shows the steps that run, so nothing else is tried.
+                planManager.updateStepStatus(
+                    stepToExecute.stepId,
+                    StepStatus.FAILED,
+                    error = actionResult.error ?: "Action execution failed."
+                )
             }
 
             // Refresh current state of plan
@@ -1384,7 +1438,7 @@ class AgentLoop @Inject constructor(
         sessionId: String
     ) {
         planManager.updateStepStatus(step.stepId, StepStatus.FAILED, error = declined.message)
-        planManager.cancelPlan(planId)
+        planManager.stopPlan(planId, declined.message)
         val stoppedByGuard = declined.message.startsWith(com.opendroid.ai.core.guard.ActionGuard.STOP_PREFIX)
         speakAndSaveMessage(
             if (stoppedByGuard) declined.message else "Okay, I won't go ahead with that.",
@@ -1428,39 +1482,6 @@ class AgentLoop @Inject constructor(
     }
 
     /**
-     * Asks the user to approve one action before it runs. Returns null when they said yes
-     * (or the action only talks to them), otherwise the refusal. Every action is confirmed by the user:
-     * there is no setting that skips this question.
-     */
-    private suspend fun confirmEveryAction(
-        step: PlanStep,
-        params: Map<String, String>,
-        sessionId: String
-    ): ActionResult? {
-        val canonical = actionDispatcher.canonicalActionName(step.action, params)
-        if (canonical !in com.opendroid.ai.core.guard.CoreActions.HANDLERS) return null
-        if (canonical in com.opendroid.ai.core.guard.CoreActions.NO_SCREEN_ACTIONS) return null
-        // A value too long to show in full is refused, never shown cut off.
-        tooLongToShow(params)?.let {
-            return ActionResult.Declined(com.opendroid.ai.core.guard.ActionGuard.STOP_PREFIX + it)
-        }
-        val question = confirmationQuestion(step.description, canonical, params)
-        val result = askForConfirmation(question) { message ->
-            conversationRepository.insertMessage(
-                sessionId,
-                ChatMessage(
-                    id = UUID.randomUUID().toString(),
-                    text = message,
-                    sender = ChatMessage.Sender.AGENT,
-                    modelBadge = "System"
-                )
-            )
-            awaitUserResponse(sessionId)
-        }
-        return if (result.success) null else result
-    }
-
-    /**
      * Applies a re-evaluation MODIFY to the plan and returns true when the remainder
      * went back to the PlanProposed gate, in which case the caller must stop executing.
      *
@@ -1496,93 +1517,18 @@ class AgentLoop @Inject constructor(
             speakAndSaveSummary(rewrite.after, false, sessionId)
             return true
         }
-        // Whatever the model changed goes back to the user. Every step is approved by hand anyway,
-        // so the only question is whether to show the plan again before going on.
+        (planTooLongToShow(rewrite.after.steps) ?: PlanLimits.refusal(rewrite.after.steps))?.let { refusal ->
+            planManager.updatePlanStatus(PlanStatus.FAILED)
+            speakAndSaveMessage(refusal, sessionId)
+            return true
+        }
+        // Whatever the model changed goes back to the user for a new fingerprint approval.
         if (PlanModification.hasUnapprovedChange(rewrite.before.steps, rewrite.after.steps.filter { it.status == StepStatus.PENDING })) {
             proposePlan(rewrite.after, sessionId)
             return true
         }
         planManager.updatePlanStatus(PlanStatus.RUNNING)
         return false
-    }
-
-    private data class NeedsInputRetry(
-        val result: ActionResult,
-        val params: Map<String, String>
-    )
-
-    private suspend fun resolveNeedsInput(
-        initialResult: ActionResult,
-        actionName: String,
-        initialParams: Map<String, String>,
-        context: Context,
-        sessionId: String
-    ): ActionResult {
-        var result = initialResult
-        var params = initialParams
-
-        repeat(MAX_NEEDS_INPUT_PROMPTS) {
-            val needsInput = result as? ActionResult.NeedsInput ?: return result
-            val retry = handleNeedsInput(needsInput, actionName, params, context, sessionId)
-            result = retry.result
-            params = retry.params
-        }
-
-        return ActionResult.Failure(
-            errorMsg = "Too many input prompts for $actionName",
-            fallback = "Try the command again with all required details."
-        )
-    }
-
-    /**
-     * Generic missing-parameter prompt. Shows the question, waits for the user's
-     * reply, and re-executes the action with the answer injected.
-     */
-    private suspend fun handleNeedsInput(
-        needsInput: ActionResult.NeedsInput,
-        actionName: String,
-        originalParams: Map<String, String>,
-        context: Context,
-        sessionId: String
-    ): NeedsInputRetry {
-        val optionsText = if (needsInput.options.isNotEmpty()) {
-            "\n\n" + needsInput.options.joinToString("\n") { "- $it" }
-        } else {
-            ""
-        }
-        val promptMsg = ChatMessage(
-            id = UUID.randomUUID().toString(),
-            text = needsInput.question + optionsText,
-            sender = ChatMessage.Sender.AGENT,
-            modelBadge = "System"
-        )
-        conversationRepository.insertMessage(sessionId, promptMsg)
-        onSpeakCallback?.invoke(needsInput.question)
-
-        val answer = awaitUserResponse(sessionId).trim()
-        if (answer.isEmpty()) {
-            return NeedsInputRetry(
-                ActionResult.Failure(
-                    errorMsg = "No value provided for $actionName",
-                    fallback = "Try the command again with the missing detail."
-                ),
-                originalParams
-            )
-        }
-
-        val userEcho = ChatMessage(
-            id = UUID.randomUUID().toString(),
-            text = answer,
-            sender = ChatMessage.Sender.USER
-        )
-        conversationRepository.insertMessage(sessionId, userEcho)
-
-        val paramKey = paramKeyForNeedsInput(needsInput, actionName)
-        val newParams = originalParams.toMutableMap().apply { put(paramKey, answer) }
-        return NeedsInputRetry(
-            actionDispatcher.execute(actionName, newParams, context),
-            newParams
-        )
     }
 
     /**
@@ -1615,23 +1561,10 @@ class AgentLoop @Inject constructor(
             // Step results are text read from the screen or a file, so a summary that repeats
             // them is badged "Page text" or "File text" and is fenced whenever it is shown to
             // the model again.
-            val stepSummaries = plan.steps
-                .filter { it.status == StepStatus.COMPLETED && !it.result.isNullOrBlank() }
-                .mapNotNull { step ->
-                    val result = step.result ?: return@mapNotNull null
-                    when {
-                        result.length > 5 && !result.startsWith("{") -> {
-                            if (step.action.equals(ExecutionHistoryPrivacy.FILE_TEXT_ACTION, ignoreCase = true)) {
-                                fromFile = true
-                            }
-                            result
-                        }
-                        else -> null
-                    }
-                }
-            if (stepSummaries.isNotEmpty()) {
-                fromPage = true
-                stepSummaries.joinToString(". ")
+            val reads = StepResultSummary.reads(plan.steps)
+            if (reads != null) {
+                if (reads.kind == StepResultSummary.Kind.FILE) fromFile = true else fromPage = true
+                reads.text
             } else {
                 humanizeGoalDone(plan.goal)
             }

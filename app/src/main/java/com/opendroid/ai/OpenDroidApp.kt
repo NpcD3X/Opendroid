@@ -31,6 +31,9 @@ class OpenDroidApp : Application() {
     @Inject
     lateinit var legacyPreferenceMigration: LegacyPreferenceMigration
 
+    @Inject
+    lateinit var planRepository: com.opendroid.ai.data.repository.PlanRepository
+
     private val appScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     override fun onCreate() {
@@ -46,6 +49,15 @@ class OpenDroidApp : Application() {
 
         // One-time startup cleanup: remove the invalid-action entries that
         // previous versions of the app stored in semantic memory
+        // A plan left RUNNING by a killed process or a reboot is STOPPED, never resumed.
+        appScope.launch {
+            try {
+                planRepository.stopStaleRunningPlans()
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to stop stale running plans", e)
+            }
+        }
+
         appScope.launch {
             try {
                 legacyPoisonedMemoryCleanup.cleanPoisonedMemories()

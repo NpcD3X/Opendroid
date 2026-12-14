@@ -248,12 +248,35 @@ class PlanManager @Inject constructor(
             val plan = _currentPlan.value ?: return@withLock
             if (plan.status.isTerminal()) return@withLock
             if (expectedPlanId != null && plan.planId != expectedPlanId) return@withLock
-            val updatedPlan = PlanPrivacy.redactPlan(plan.copy(status = PlanStatus.CANCELLED))
+            val updatedPlan = PlanPrivacy.redactPlan(
+                plan.copy(status = PlanStatus.CANCELLED, steps = endRunningSteps(plan.steps, "Stopped by you."))
+            )
             _currentPlan.value = updatedPlan
             workingMemory.activePlan = null
             saveCurrentPlanLocked()
         }
     }
+
+    /**
+     * Marks the plan STOPPED (a guard, a lock, a timeout): the run is over and is never resumed
+     * silently. A step that was running is marked failed with [note].
+     */
+    suspend fun stopPlan(expectedPlanId: String? = null, note: String = "Stopped.") {
+        mutex.withLock {
+            val plan = _currentPlan.value ?: return@withLock
+            if (plan.status.isTerminal()) return@withLock
+            if (expectedPlanId != null && plan.planId != expectedPlanId) return@withLock
+            val updatedPlan = PlanPrivacy.redactPlan(
+                plan.copy(status = PlanStatus.STOPPED, steps = endRunningSteps(plan.steps, note))
+            )
+            _currentPlan.value = updatedPlan
+            workingMemory.activePlan = null
+            saveCurrentPlanLocked()
+        }
+    }
+
+    private fun endRunningSteps(steps: List<PlanStep>, note: String): List<PlanStep> =
+        steps.map { if (it.status == StepStatus.RUNNING) it.copy(status = StepStatus.FAILED, error = note) else it }
 
     /**
      * Updates the description of a step that has not started executing yet.
@@ -415,7 +438,8 @@ class PlanManager @Inject constructor(
      * different status again. See [cancelPlan].
      */
     private fun PlanStatus.isTerminal(): Boolean =
-        this == PlanStatus.COMPLETED || this == PlanStatus.FAILED || this == PlanStatus.CANCELLED
+        this == PlanStatus.COMPLETED || this == PlanStatus.FAILED || this == PlanStatus.CANCELLED ||
+            this == PlanStatus.STOPPED
 
     private fun hasDependenciesMet(step: PlanStep, allSteps: List<PlanStep>): Boolean {
         if (step.dependsOn.isEmpty()) return true

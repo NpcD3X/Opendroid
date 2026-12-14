@@ -43,6 +43,14 @@ object GenericAppAutomator {
         return outcome
     }
 
+    /** The one focused editable field of the Firefox window (the address bar in edit mode). */
+    fun typeInFocusedField(content: String): Boolean =
+        OpenDroidAccessibilityService.getInstance()?.typeInFocusedField(content) == true
+
+    /** One tap on Firefox's address bar, by id or description. No retry loop: the caller counts tries. */
+    fun tapAddressBar(): Boolean =
+        OpenDroidAccessibilityService.getInstance()?.tapAddressBar() == true
+
     suspend fun typeId(viewId: String, content: String): Boolean = retryUntilTimeout {
         OpenDroidAccessibilityService.getInstance()?.findAndTypeById(viewId, content) == true
     }

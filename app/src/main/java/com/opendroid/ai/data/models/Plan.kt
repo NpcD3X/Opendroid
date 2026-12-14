@@ -31,5 +31,8 @@ data class Plan(
 }
 
 enum class PlanStatus {
-    PROPOSED, PENDING, RUNNING, COMPLETED, FAILED, PAUSED, CANCELLED
+    PROPOSED, PENDING, RUNNING, COMPLETED, FAILED, PAUSED, CANCELLED,
+
+    /** The run was ended by a guard, a lock, a restart or a timeout. Never resumed silently. */
+    STOPPED
 }

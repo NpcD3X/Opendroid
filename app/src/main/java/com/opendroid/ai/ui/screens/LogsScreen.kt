@@ -23,7 +23,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.opendroid.ai.core.memory.MacroRecording
 import com.opendroid.ai.data.db.entities.TaskHistoryEntity
 import com.opendroid.ai.data.db.entities.UnknownActionEntity
 import com.opendroid.ai.ui.theme.*
@@ -43,14 +42,6 @@ fun LogsScreen(
 
     val history by viewModel.taskHistory.collectAsState()
     val actionErrors by viewModel.unknownActions.collectAsState()
-    var selectedRunForMacro by remember { mutableStateOf<List<TaskHistoryEntity>?>(null) }
-    var macroName by remember { mutableStateOf("") }
-    var macroSaveError by remember { mutableStateOf<String?>(null) }
-
-    // Keyed by each run's first row, which carries that run's Save button.
-    val saveableRuns = remember(history) {
-        MacroRecording.saveableRuns(history).associateBy { it.first().id }
-    }
 
     Scaffold(
         topBar = {
@@ -140,16 +131,7 @@ fun LogsScreen(
                             contentPadding = PaddingValues(bottom = 24.dp)
                         ) {
                             items(history) { log ->
-                                HistoryLogCard(
-                                    log = log,
-                                    onSaveAsMacro = saveableRuns[log.id]?.let { run ->
-                                        {
-                                            selectedRunForMacro = run
-                                            macroName = "${log.description.take(40).ifBlank { "Completed task" }} macro"
-                                            macroSaveError = null
-                                        }
-                                    }
-                                )
+                                HistoryLogCard(log = log)
                             }
                         }
                     } else {
@@ -181,81 +163,6 @@ fun LogsScreen(
                 }
             }
         }
-    }
-
-    selectedRunForMacro?.let { run ->
-        val recordedSteps = remember(run) { MacroRecording.stepsFromCompletedTask(run).orEmpty() }
-        AlertDialog(
-            onDismissRequest = {
-                selectedRunForMacro = null
-                macroSaveError = null
-            },
-            title = { Text("Save completed task as macro") },
-            text = {
-                Column {
-                    Text(
-                        "Only successful steps will be recorded. Credential, API-key, and token values are removed.",
-                        fontSize = 12.sp,
-                        color = TextSecondary
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text("Steps this macro will run:", fontSize = 12.sp, color = TextPrimary)
-                    // Bounded and scrollable so a long run cannot push the name field off-screen.
-                    Column(
-                        modifier = Modifier
-                            .heightIn(max = 200.dp)
-                            .verticalScroll(rememberScrollState())
-                    ) {
-                        recordedSteps.forEach { step ->
-                            Text(
-                                "${step.order}. ${step.action} - ${step.description}",
-                                fontSize = 12.sp,
-                                color = TextSecondary,
-                                fontFamily = FontFamily.Monospace
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = macroName,
-                        onValueChange = { macroName = it },
-                        label = { Text("Macro name") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    macroSaveError?.let { error ->
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(error, color = AccentRed, fontSize = 12.sp)
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.saveCompletedTaskAsMacro(
-                            planId = run.first().planId,
-                            logId = run.first().id,
-                            name = macroName
-                        ) { error ->
-                            if (error == null) {
-                                selectedRunForMacro = null
-                                macroSaveError = null
-                            } else {
-                                macroSaveError = error
-                            }
-                        }
-                    },
-                    enabled = macroName.isNotBlank()
-                ) {
-                    Text("Save macro")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { selectedRunForMacro = null }) {
-                    Text("Cancel")
-                }
-            }
-        )
     }
 }
 
@@ -428,8 +335,7 @@ fun UnknownActionCard(error: UnknownActionEntity) {
 
 @Composable
 fun HistoryLogCard(
-    log: TaskHistoryEntity,
-    onSaveAsMacro: (() -> Unit)? = null
+    log: TaskHistoryEntity
 ) {
     var expanded by remember { mutableStateOf(false) }
     val dateFormat = remember { SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()) }
@@ -495,17 +401,6 @@ fun HistoryLogCard(
                 color = AccentPurple,
                 fontFamily = FontFamily.Monospace
             )
-
-            onSaveAsMacro?.let { save ->
-                Spacer(modifier = Modifier.height(10.dp))
-                Button(
-                    onClick = save,
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentPurple),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Save completed task as macro", fontSize = 11.sp)
-                }
-            }
 
             AnimatedVisibility(visible = expanded) {
                 Column(modifier = Modifier.padding(top = 12.dp)) {

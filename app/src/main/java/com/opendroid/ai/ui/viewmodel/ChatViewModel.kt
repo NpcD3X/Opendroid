@@ -153,6 +153,11 @@ class ChatViewModel @Inject constructor(
         initialValue = null
     )
 
+    /** A request no plan could be made from: the screen puts it back in the task box. */
+    val inputToRestore: StateFlow<String?> get() = agentLoop.inputToRestore
+
+    fun consumeInputToRestore() = agentLoop.consumeInputToRestore()
+
     fun sendMessage(query: String, context: Context) {
         if (query.isBlank()) return
         // Reads the live-collected [sessions] snapshot for the same reason

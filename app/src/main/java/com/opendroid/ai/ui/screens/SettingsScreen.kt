@@ -224,7 +224,7 @@ fun SettingsScreen(
                 SettingsCard {
                     SectionLabel("SAFETY (ALWAYS ON)", TextPrimary)
                     Text(
-                        text = "Confirm every action: ON. The agent asks you before each step in an app. This cannot be turned off.",
+                        text = "Plan approval: ON. Every task is shown as a plan with every step and value. Your fingerprint approves exactly those steps, once. If the plan changes afterwards, nothing runs and you approve again. Typing yes does nothing. This cannot be turned off.",
                         fontSize = 12.sp,
                         color = TextSecondary,
                         modifier = Modifier.padding(vertical = 6.dp)
@@ -303,9 +303,9 @@ private fun NavRow(label: String, onClick: () -> Unit) {
 }
 
 private fun connectionStatusLabel(state: ConnectionTestState?): String = when (state) {
-    is ConnectionTestState.Testing -> "Testing…"
+    is ConnectionTestState.Testing -> "Testing\u2026"
     is ConnectionTestState.Connected ->
-        "Connected with ${state.model} · ${state.latencyMs} ms"
+        "Connected with ${state.model} \u00B7 ${state.latencyMs} ms"
     is ConnectionTestState.Failed -> when (state.error) {
         LLMError.AuthInvalid -> "Key rejected"
         LLMError.AuthMissing -> "Key required"

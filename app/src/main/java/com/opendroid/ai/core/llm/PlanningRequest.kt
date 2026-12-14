@@ -6,11 +6,13 @@ import com.opendroid.ai.data.models.ChatMessage
 
 /**
  * The planner call: the fixed planner prompt plus the user's own message. Nothing else is
- * added: no memory, no profile, no device state, no earlier replies.
+ * added (a retry adds one fixed sentence from the app, see PlanRouting): no memory, no profile, no device state, no earlier replies.
  */
-internal fun buildPlanningRequest(userMsg: ChatMessage): LLMRequest = LLMRequest(
+internal fun buildPlanningRequest(userMsg: ChatMessage, retryHint: String? = null): LLMRequest = LLMRequest(
     systemPrompt = AgentPrompts.PLANNER_SYSTEM_PROMPT,
-    messages = listOf(userMsg.copy(imageBase64 = null, contactPickerData = null)),
+    // A retry adds one fixed instruction from the app, as a second user turn. No model output is echoed back.
+    messages = listOf(userMsg.copy(imageBase64 = null, contactPickerData = null)) +
+        listOfNotNull(retryHint?.let { ChatMessage(id = userMsg.id + "-retry", text = it, sender = ChatMessage.Sender.USER) }),
     temperature = 0.1f,
     maxTokens = 1500,
     responseFormat = ResponseFormat.JSON

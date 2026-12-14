@@ -95,8 +95,8 @@ Do these in order. Anything that does not match: stop, note it, and keep the pho
     stop and say so.
 11. Click a link in the Firefox page that opens another app: the agent must stop.
 
-**D. Confirmation card**
-12. Every step asks “Allow this step?” and shows its values.
+**D. Plan card**
+12. The plan card shows every step with its values, and one fingerprint approves the whole plan. There is no per-step question and typing “yes” does nothing.
 13. Ask for a step with text longer than 500 characters (for example a long note for the agent
     folder): it must be **refused** with “…too long for me to show you in full, so I won't do
     it”, with no card.
@@ -108,6 +108,25 @@ Do these in order. Anything that does not match: stop, note it, and keep the pho
     slash or a folder: refused.
 16. Settings → Action log: entries show action, package, outcome and file name/size only; no
     screen text and no file text.
+
+## Phone test list for build/phone-test-fixes
+
+Use Firefox only, a public page, nothing logged in.
+
+17. Ask: “Open Firefox and do 10 searches about cats”. One plan card, one fingerprint, then Firefox
+    runs 10 searches in its own field. Every step is on the card. Nothing else opens.
+18. During a run, leave Firefox (home button, another app): the chat says “Paused”, nothing is read or
+    typed. Return to Firefox: it carries on. Stay away for over 60 s: the run stops.
+19. During a run, pull down the notification shade: paused, nothing read. Close it: it carries on.
+20. Stop mid-run with the Stop button (one tap, no fingerprint). The Plan tab, the chat line and any
+    question must all go back to idle. Start a new task at once: it works.
+21. Receive a call during a run: the run pauses or stops, never types into the call screen.
+22. Lock the screen mid-run: the run is STOPPED and does not carry on after unlock.
+23. After a plan is shown, type “yes”: nothing is approved. Only the fingerprint on the card approves.
+24. Edit a step in the Plan tab after approving: nothing runs; you are asked to approve again.
+25. Approve, wait 10 minutes, then try to run: it asks for a new approval.
+26. Ask for 13 searches: refused with “try 12 or fewer”. Ask for a search with a web address in it: refused.
+27. With Firefox showing its welcome or restore-tabs screen, ask for a search: it stops with a plain message and taps nothing.
 
 ## After install
 
