@@ -72,10 +72,27 @@ proposed. The typed message of a new task is saved to the chat before the gate, 
 not lose the text. A second tap on Approve while its prompt is open does nothing.
 
 **Not gated by fingerprint:** answers to an ASK_USER prompt (the task is already running),
-per-step confirmation (still every step), and `AGENT_FOLDER_CREATE` (normal confirmation only).
+and the Stop button (one tap, never a fingerprint). There is no per-step confirmation and no typed yes/no: the one fingerprint on the plan card approves exactly the steps shown (see "Plan approval").
 `CoreActions.GATED_ACTIONS` exists and is enforced in `AgentLoop` before dispatch; it is empty
 today because no core action sends, posts, deletes, pays or installs. A future such action must
 be added there and is refused without the gate.
+
+## Plan approval (build/phone-test-fixes)
+
+- The plan card lists every step: action, target and every value in full. A value over 500
+  characters is refused when the plan is built, before any card. Hidden characters show as markers.
+- When the fingerprint says Allowed, the app stores a SHA-256 of the ordered steps (action and
+  parameters, length-prefixed). The hash is stored only after Allowed and the claim of the plan.
+- Before every step the live plan must match. Any change (Plan-tab edit, reorder, model
+  re-evaluation, database change) stops the run before the step, runs nothing, and returns to plan
+  approval with a plain message. Step results (page text) are only results; they are never copied into a step.
+- An approval is for one run and expires after 10 minutes unused. App killed, reboot, screen lock
+  or lost screen: the run is STOPPED and is never resumed silently. A plan still RUNNING at app start
+  becomes STOPPED.
+- Typed "yes" or "no", or page text saying "reply yes", approves and declines nothing. ASK_USER and CHAT end
+  the plan; the answer starts a new plan with its own fingerprint.
+- Cancel leaves the plan proposed, a double tap on Approve gives one prompt, a changed fingerprint locks the
+  gate, the prompt times out after 60 s.
 
 ## Tests
 
@@ -170,8 +187,7 @@ be added there and is refused without the gate.
 - The Settings key field auto-saves 1 second after typing pauses; the prompt therefore appears
   after the pause, not on the first keystroke. Cancel returns the field to the stored key. (Audit
   item 7, left open.)
-- Per-step confirmation is unchanged; fingerprint is for the whole task/approval and the
-  specific entry points above.
+- The per-step "Allow this step?" confirmation was removed (build/phone-test-fixes); the fingerprint on the plan is the only approval.
 - The gate needs a foreground activity; a task started while the app is not visible fails
   closed.
 - No recovery from a changed fingerprint except clearing app data, by design.

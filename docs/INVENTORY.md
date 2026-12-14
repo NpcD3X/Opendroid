@@ -156,6 +156,14 @@ Backups are disabled: `AndroidManifest.xml:21` (`allowBackup="false"`), with dat
 | `com.opendroid.ai.core.service.OpenDroidService` | `false`. | `AndroidManifest.xml:44-51`. |
 | Any other component | None declared. | `AndroidManifest.xml:19-66`. |
 
+## Changes in build/phone-test-fixes
+
+- No new permission, exported component or host. New action: `SEARCH` (types into Firefox's own search field through the accessibility service; no intent or URL).
+- Approval: one fingerprint on the plan, bound to a hash of the steps (`core/agent/PlanApproval.kt`). No typed approval.
+- Screen guard: `core/guard/ScreenWait.kt` pauses up to 60 s when Firefox is not the only window in front; lock or screen off stops.
+- Macros: the Logs-screen button and saving path are removed. Nothing replays a macro. The `macros` table, DAO and Memory-screen list remain.
+- Limits: 30 steps and 12 SEARCH steps per task; page text 1,500 tokens per page and 8,000 per task.
+
 ## Accessibility service: what it can see and do
 
 Config: `app/src/main/res/xml/accessibility_service_config.xml`.
