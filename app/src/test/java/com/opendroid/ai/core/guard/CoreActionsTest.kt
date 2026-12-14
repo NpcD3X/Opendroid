@@ -6,10 +6,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CoreActionsTest {
-    @Test fun `the core set is exactly open app, click, type, scroll, enter, read screen, wait, ask, chat, folder`() {
+    @Test fun `the core set is exactly open app, click, type, scroll, enter, read screen, search, wait, ask, chat, folder`() {
         assertEquals(
             setOf("OPEN_APP", "CLICK_TEXT", "CLICK_ID", "TYPE_TEXT", "SCROLL", "PRESS_ENTER",
-                "GET_SCREEN_TEXT", "WAIT", "ASK_USER", "DISPLAY_INFO",
+                "GET_SCREEN_TEXT", "SEARCH", "WAIT", "ASK_USER", "DISPLAY_INFO",
                 "AGENT_FOLDER_LIST", "AGENT_FOLDER_READ", "AGENT_FOLDER_CREATE"),
             CoreActions.HANDLERS
         )

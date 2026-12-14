@@ -187,7 +187,9 @@ class PlanApprovalTest {
     @Test fun `no code reads a typed yes or no as an approval`() {
         assertFalse(File(main, "actions/ConfirmationReply.kt").exists())
         val offenders = main.walkTopDown().filter { it.extension == "kt" }.filter { f ->
-            val t = f.readText()
+            // comments may still mention the old names; only code counts
+            val t = f.readLines().filterNot { it.trim().startsWith("//") || it.trim().startsWith("*") || it.trim().startsWith("/*") }
+                .joinToString("\n")
             t.contains("ConfirmationReply") || t.contains("askForConfirmation") ||
                 t.contains("confirmEveryAction") || t.contains("awaitUserResponse(") ||
                 t.contains("Reply yes or no")

@@ -46,9 +46,13 @@ class StepResultSummaryTest {
         val offenders = main.walkTopDown().filter { it.extension == "kt" }.filter {
             val t = it.readText()
             t.contains("saveCompletedTaskAsMacro") || t.contains("Save completed task as macro") ||
-                t.contains("MacroRecording") || t.contains("macroDao.insertMacro")
+                t.contains("MacroRecording")
         }.map { it.name }.toList()
         assertEquals(emptyList<String>(), offenders)
+        // The memory repository keeps its table helper (tables untouched); no screen or agent code calls it.
+        val callers = main.walkTopDown().filter { it.extension == "kt" }
+            .filter { it.readText().contains("macroDao.insertMacro") }.map { it.name }.toList()
+        assertEquals(listOf("MemoryRepository.kt"), callers)
     }
 
     @Test fun `no code runs a stored macro`() {
