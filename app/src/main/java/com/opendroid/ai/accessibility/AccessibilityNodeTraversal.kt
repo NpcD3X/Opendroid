@@ -119,6 +119,86 @@ class AccessibilityNodeTraversal @Inject constructor() {
         }
     }
 
+    /**
+     * Firefox's address bar, for SEARCH when no field shows the hint (on a results page the bar shows
+     * the URL, not the hint). The ids and descriptions are guesses that no phone has confirmed.
+     * Only nodes in the tree of [root], which the service has already checked is the Firefox window.
+     */
+    object FirefoxBar {
+        const val URL_ID = "org.mozilla.firefox:id/mozac_browser_toolbar_url_view"
+        const val EDIT_ID = "org.mozilla.firefox:id/mozac_browser_toolbar_edit_url_view"
+        val DESCRIPTIONS = listOf("address bar", "search or enter address")
+    }
+
+    private fun collectMatching(
+        node: AccessibilityNodeInfo,
+        out: MutableList<AccessibilityNodeInfo>,
+        isRoot: Boolean,
+        keep: (AccessibilityNodeInfo) -> Boolean
+    ) {
+        val kept = keep(node)
+        if (kept) out.add(node)
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            collectMatching(child, out, isRoot = false, keep = keep)
+        }
+        if (!kept && !isRoot) node.recycle()
+    }
+
+    /**
+     * Types into the one focused editable node of the window (the address bar once it is in edit
+     * mode). More than one candidate, or none, is "not found": nothing is guessed.
+     */
+    fun typeInFocusedField(root: AccessibilityNodeInfo?, content: String): Boolean {
+        if (root == null) return false
+        val focused = mutableListOf<AccessibilityNodeInfo>()
+        collectMatching(root, focused, isRoot = true) { it.isEditable && it.isFocused }
+        try {
+            val target = focused.singleOrNull() ?: return false
+            setText(target, content)
+            return true
+        } finally {
+            focused.forEach { if (it !== root) it.recycle() }
+        }
+    }
+
+    /** Taps the address bar (edit-mode id, then the plain id, then a description match). */
+    fun tapAddressBar(root: AccessibilityNodeInfo?): Boolean {
+        if (root == null) return false
+        val found = mutableListOf<AccessibilityNodeInfo>()
+        collectMatching(root, found, isRoot = true) { n ->
+            n.viewIdResourceName == FirefoxBar.EDIT_ID || n.viewIdResourceName == FirefoxBar.URL_ID ||
+                n.contentDescription?.toString()?.trim()?.lowercase()?.let { d -> FirefoxBar.DESCRIPTIONS.any { d.contains(it) } } == true
+        }
+        try {
+            val ordered = found.sortedBy {
+                when (it.viewIdResourceName) {
+                    FirefoxBar.EDIT_ID -> 0
+                    FirefoxBar.URL_ID -> 1
+                    else -> 2
+                }
+            }
+            for (node in ordered) {
+                var target: AccessibilityNodeInfo? = node
+                var owned = false
+                while (target != null && !target.isClickable) {
+                    val parent = target.parent
+                    if (owned) target.recycle()
+                    target = parent
+                    owned = true
+                }
+                if (target != null) {
+                    val ok = target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                    if (owned) target.recycle()
+                    if (ok) return true
+                }
+            }
+            return false
+        } finally {
+            found.forEach { if (it !== root) it.recycle() }
+        }
+    }
+
     private fun collectEditable(node: AccessibilityNodeInfo, out: MutableList<AccessibilityNodeInfo>, isRoot: Boolean) {
         val keep = node.isEditable
         if (keep) out.add(node)

@@ -125,6 +125,16 @@ class OpenDroidAccessibilityService : AccessibilityService() {
         return nodeTraversal.findAndType(rootNode, searchText, content)
     }
 
+    fun typeInFocusedField(content: String): Boolean {
+        val rootNode = guardedRoot() ?: return false
+        return nodeTraversal.typeInFocusedField(rootNode, content)
+    }
+
+    fun tapAddressBar(): Boolean {
+        val rootNode = guardedRoot() ?: return false
+        return nodeTraversal.tapAddressBar(rootNode)
+    }
+
     fun findAndTypeById(viewId: String, content: String): Boolean {
         val rootNode = guardedRoot() ?: return false
         val nodes = rootNode.findAccessibilityNodeInfosByViewId(viewId)

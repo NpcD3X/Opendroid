@@ -23,6 +23,7 @@ class AdvancedControlActions @Inject constructor(
         /** The hint text of Firefox's search and address field. Not checked on a real phone yet. */
         private const val FIELD_HINT = "Search or enter address"
         private const val PAGE_WAIT_MS = 2_500L
+        private const val BAR_OPEN_MS = 400L
         private const val NO_FIELD =
             "I could not find Firefox's search field. If Firefox shows a welcome or restore-tabs screen, close it yourself and ask again."
         private const val NO_SUBMIT = "I could not submit the search in Firefox."
@@ -106,20 +107,27 @@ class AdvancedControlActions @Inject constructor(
             SearchQuery.validateParams(params)?.let { return stop(it) }
             val query = params.getValue("query")
 
-            // 1. Find the field and type the query. The second try taps the bar first.
+            // 1. Find the field and type the query. Each try: the field with the hint (an empty bar);
+            // else the focused field (the bar already in edit mode); else tap the address bar (it shows
+            // the URL on a results page) and type into the focused field. At most two tries.
             var typed = false
             for (attempt in 1..2) {
                 guard.checkPart("TYPE_TEXT")?.let { return it }
-                if (attempt == 2) {
+                typed = GenericAppAutomator.typeText(FIELD_HINT, query).typed
+                if (!typed) {
+                    guard.checkPart("TYPE_TEXT")?.let { return it }
+                    typed = GenericAppAutomator.typeInFocusedField(query)
+                }
+                if (!typed) {
                     guard.checkPart("CLICK_TEXT")?.let { return it }
-                    GenericAppAutomator.clickText(FIELD_HINT)
+                    if (GenericAppAutomator.tapAddressBar()) {
+                        delay(BAR_OPEN_MS)
+                        guard.checkPart("TYPE_TEXT")?.let { return it }
+                        typed = GenericAppAutomator.typeInFocusedField(query)
+                    }
                 }
-                val outcome = GenericAppAutomator.typeText(FIELD_HINT, query)
-                guard.record("TYPE_TEXT", mapOf("content" to query), ActionResult(outcome.typed, null, null))
-                if (outcome.typed) {
-                    typed = true
-                    break
-                }
+                guard.record("TYPE_TEXT", mapOf("content" to query), ActionResult(typed, null, null))
+                if (typed) break
             }
             if (!typed) return stop(NO_FIELD)
 
