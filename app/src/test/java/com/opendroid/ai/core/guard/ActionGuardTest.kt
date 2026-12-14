@@ -125,6 +125,19 @@ class ActionGuardTest {
         assertTrue(g.run("WAIT", emptyMap()) { ok() }.success)
     }
 
+    @Test fun `parts of one step do not count as steps`() = runBlocking {
+        val g = guard { allowed }
+        assertTrue(g.run("SEARCH", mapOf("query" to "cats")) { ok() }.success)
+        repeat(10) { assertEquals(null, g.checkPart("GET_SCREEN_TEXT")) }
+        repeat(ActionGuard.MAX_STEPS - 1) { assertTrue(g.run("WAIT", emptyMap()) { ok() }.success) }
+        assertTrue(g.run("WAIT", emptyMap()) { ok() } is ActionResult.Declined)
+    }
+
+    @Test fun `a part is refused while another app is in front`() = runBlocking {
+        val g = guard { blocked }
+        assertTrue(g.checkPart("TYPE_TEXT") is ActionResult.Declined)
+    }
+
     @Test fun `a failed typing step is a hard stop with no keyboard or clipboard fallback`() = runBlocking {
         val g = guard { allowed }
         val r = g.run("TYPE_TEXT", mapOf("content" to "hello")) { ActionResult(false, null, "no field") }

@@ -13,7 +13,7 @@ import com.opendroid.ai.data.models.StepStatus
 internal object StepResultSummary {
 
     /** Actions whose result is text taken from the screen of another app. */
-    val PAGE_ACTIONS: Set<String> = setOf(ExecutionHistoryPrivacy.PAGE_TEXT_ACTION)
+    val PAGE_ACTIONS: Set<String> = ExecutionHistoryPrivacy.PAGE_TEXT_ACTIONS
 
     enum class Kind { PAGE, FILE }
 

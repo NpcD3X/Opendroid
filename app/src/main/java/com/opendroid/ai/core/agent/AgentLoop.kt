@@ -877,6 +877,11 @@ class AgentLoop @Inject constructor(
                 speakAndSaveMessage(refusal, sessionId)
                 return
             }
+            // Too many steps or searches, or a search that is not plain words: refused before any card.
+            PlanLimits.refusal(plan.steps)?.let { refusal ->
+                speakAndSaveMessage(refusal, sessionId)
+                return
+            }
 
             // The validated copy is what runs, so it is what gets approved and shown:
             // validation can add steps the model's own goal and count don't mention.
@@ -1512,7 +1517,7 @@ class AgentLoop @Inject constructor(
             speakAndSaveSummary(rewrite.after, false, sessionId)
             return true
         }
-        planTooLongToShow(rewrite.after.steps)?.let { refusal ->
+        (planTooLongToShow(rewrite.after.steps) ?: PlanLimits.refusal(rewrite.after.steps))?.let { refusal ->
             planManager.updatePlanStatus(PlanStatus.FAILED)
             speakAndSaveMessage(refusal, sessionId)
             return true

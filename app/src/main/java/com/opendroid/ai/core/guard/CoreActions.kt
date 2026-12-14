@@ -14,6 +14,7 @@ object CoreActions {
         "SCROLL",
         "PRESS_ENTER",
         "GET_SCREEN_TEXT",
+        "SEARCH",
         "WAIT",
         "ASK_USER",
         "DISPLAY_INFO",
@@ -27,7 +28,7 @@ object CoreActions {
 
     /** Actions that act on the screen of another app (checked against the foreground app first). */
     val SCREEN_ACTIONS: Set<String> = setOf(
-        "CLICK_TEXT", "CLICK_ID", "TYPE_TEXT", "SCROLL", "PRESS_ENTER", "GET_SCREEN_TEXT"
+        "CLICK_TEXT", "CLICK_ID", "TYPE_TEXT", "SCROLL", "PRESS_ENTER", "GET_SCREEN_TEXT", "SEARCH"
     )
 
     /** Actions that only talk to the user or wait; they need no foreground check. */

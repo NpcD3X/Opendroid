@@ -76,6 +76,15 @@ object ActionSchema {
             sensitiveParams = setOf("content")
         ),
         ActionDefinition(
+            name = "SEARCH",
+            description = "Searches in Firefox's own search field: finds the field, types the query, presses Enter, waits and reads the page text",
+            params = listOf(ParamDefinition("query", ParamType.STRING, true, "The words to search for (1-200 characters, never a web address)")),
+            examples = listOf("search for the weather in Oslo"),
+            category = ActionCategory.ADVANCED,
+            // The words searched for are never kept in stored plans or history.
+            sensitiveParams = setOf("query")
+        ),
+        ActionDefinition(
             name = "SCROLL",
             description = "Scrolls the screen",
             params = listOf(ParamDefinition("direction", ParamType.ENUM, true, "Scroll direction", listOf("forward", "backward"))),

@@ -109,7 +109,7 @@ object PlanPrivacy {
         step.action.equals(ExecutionHistoryPrivacy.FILE_TEXT_ACTION, ignoreCase = true)
 
     private fun isPageTextStep(step: PlanStep): Boolean =
-        step.action.equals(ExecutionHistoryPrivacy.PAGE_TEXT_ACTION, ignoreCase = true)
+        ExecutionHistoryPrivacy.isPageTextAction(step.action)
 
     /** The page's text, unless it is already the character-count summary. */
     private fun pageText(step: PlanStep): String? =
